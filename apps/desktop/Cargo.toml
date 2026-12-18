@@ -22,7 +22,7 @@ log = { workspace = true, features = ["std"] }
 chrono = { workspace = true }
 tokio = { version = "1", features = ["sync", "time", "rt", "macros"] }
 futures-util = "0.3"
-base64 = "0.22"
+base64 = "0.23"
 global-hotkey = "0.7"
 rfd = "0.17"
 sys-locale = "0.3"
