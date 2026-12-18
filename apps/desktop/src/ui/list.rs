@@ -115,6 +115,13 @@ pub fn NoteList() -> Element {
                     onclick: move |_| actions::new_note(state, true),
                     Icon { name: "edit" }
                 }
+                button {
+                    class: "icon-btn",
+                    title: tr(lang, "new_from_template_hint"),
+                    "aria-label": tr(lang, "cmd_new_from_template"),
+                    onclick: move |_| crate::palette::open(state, crate::palette::Mode::Templates(crate::palette::TemplateUse::NewNote)),
+                    Icon { name: "template" }
+                }
             }
             label { class: "search",
                 Icon { name: "search" }

@@ -346,6 +346,14 @@ API.setCursor = (id, pos) => {
   const p = pos === "start" ? 0 : pos === "end" || pos == null ? n : Math.max(0, Math.min(n, pos | 0));
   i.view.dispatch({ selection: { anchor: p }, effects: EditorView.scrollIntoView(p, { y: "nearest" }) });
 };
+// Selects a line (1-based, clamped) and scrolls it to the middle of the view.
+API.gotoLine = (id, n) => {
+  const i = need(id); if (!i) return;
+  const doc = i.view.state.doc;
+  const line = doc.line(Math.max(1, Math.min(doc.lines, n | 0)));
+  i.view.dispatch({ selection: { anchor: line.from, head: line.to }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
+  i.view.focus();
+};
 API.onChange = (id, cb) => { const i = need(id); if (i) i.onChange = cb; };
 API.onPaste = (id, cb) => { const i = need(id); if (i) i.onPaste = cb; };
 API.onLink = (id, cb) => { const i = need(id); if (i) i.onLink = cb; };

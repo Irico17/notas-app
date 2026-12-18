@@ -13,6 +13,7 @@
 pub mod attach;
 pub mod compose;
 pub mod diff;
+pub mod fuzzy;
 pub mod links;
 pub mod meta;
 pub mod model;
@@ -20,6 +21,7 @@ pub mod note;
 pub mod paths;
 pub mod search;
 pub mod settings;
+pub mod templates;
 pub mod vault;
 
 #[cfg(feature = "fs")]
@@ -35,6 +37,7 @@ pub use compose::{
     append_block, append_separator, apply_append, normalize_tags, plan_capture, render_template,
 };
 pub use diff::{line_diff, DiffKind, DiffLine};
+pub use fuzzy::{fuzzy_match, fuzzy_match_words, rank_labels, rank_paths, FuzzyMatch, PathHit};
 pub use links::{rename_wikilinks, LinkRename};
 pub use meta::{clean_inline, note_meta, parse_frontmatter, split_frontmatter, Frontmatter};
 pub use model::{
@@ -48,10 +51,14 @@ pub use paths::{
     daily_note_path, daily_note_path_lang, format_moment, format_moment_lang, moment_matches,
     normalize_rel, sanitize_filename,
 };
-pub use search::{fold, search};
+pub use search::{find_in_text, fold, search, TextHit};
 pub use settings::{
     AfterSave, AiProvider, AiSettings, Appearance, Settings, SyncTarget, Theme, UiLang,
     VoiceSettings, WindowSettings,
+};
+pub use templates::{
+    detect_templates_folder, is_templates_folder_name, render_template_with, template_for_folder,
+    template_name, templates_config_from_obsidian, TemplateConfig,
 };
 pub use vault::{daily_template_from_obsidian, layout_from_obsidian, parse_obsidian_vaults};
 

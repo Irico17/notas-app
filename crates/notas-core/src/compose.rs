@@ -281,30 +281,13 @@ fn append_plan(path: String, block: String, exists: &dyn Fn(&str) -> bool) -> Wr
 /// Fills an Obsidian daily-note template: `{{date}}`, `{{time}}`, `{{title}}`,
 /// `{{date:FORMAT}}` and `{{time:FORMAT}}` (spaces inside braces allowed).
 pub fn render_template(template: &str, title: &str, at: NaiveDateTime, lang: Lang) -> String {
-    let mut out = String::with_capacity(template.len());
-    let mut rest = template;
-    while let Some(i) = rest.find("{{") {
-        out.push_str(&rest[..i]);
-        let after = &rest[i + 2..];
-        let Some(end) = after.find("}}") else {
-            out.push_str(&rest[i..]);
-            return out;
-        };
-        let inner = after[..end].trim();
-        let (key, fmt) = match inner.split_once(':') {
-            Some((k, f)) => (k.trim(), Some(f.trim())),
-            None => (inner, None),
-        };
-        match (key, fmt) {
-            ("date", f) => out.push_str(&format_moment_lang(f.unwrap_or("YYYY-MM-DD"), at, lang)),
-            ("time", f) => out.push_str(&format_moment_lang(f.unwrap_or("HH:mm"), at, lang)),
-            ("title", None) => out.push_str(title),
-            _ => out.push_str(&rest[i..i + 2 + end + 2]),
-        }
-        rest = &after[end + 2..];
-    }
-    out.push_str(rest);
-    out
+    crate::templates::render_template_with(
+        template,
+        title,
+        at,
+        lang,
+        &crate::templates::TemplateConfig::default(),
+    )
 }
 
 #[cfg(test)]

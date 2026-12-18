@@ -328,6 +328,11 @@ pub struct AppState {
     /// No vault was configured when the app started (fresh install): show the welcome card.
     pub first_run: Signal<bool>,
     pub update: Signal<UpdateUi>,
+
+    /// Quick switcher / command palette (`None` = closed).
+    pub palette: Signal<Option<crate::palette::Palette>>,
+    /// Notes opened in this session, most recent first (quick switcher boost).
+    pub recent: Signal<Vec<String>>,
 }
 
 impl AppState {

@@ -530,6 +530,15 @@ fn NoteMenu() -> Element {
                 {tr(lang, "new_note")}
                 span { class: "kbd", {crate::ui::mod_key("N")} }
             }
+            button { class: "pop-item", onclick: move |_| crate::palette::open(state, crate::palette::Mode::Templates(crate::palette::TemplateUse::NewNote)),
+                Icon { name: "template" }
+                {tr(lang, "cmd_new_from_template")}
+                span { class: "kbd", {crate::ui::display_keys("Ctrl+Shift+N")} }
+            }
+            button { class: "pop-item", onclick: move |_| crate::palette::open(state, crate::palette::Mode::Templates(crate::palette::TemplateUse::Insert)),
+                Icon { name: "template" }
+                {tr(lang, "cmd_insert_template")}
+            }
             div { class: "pop-sep" }
             button { class: "pop-item is-danger", onclick: move |_| actions::trash_note(state, p4.clone()),
                 Icon { name: "trash" }

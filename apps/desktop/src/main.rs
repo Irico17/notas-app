@@ -13,6 +13,7 @@ mod instance;
 mod js;
 mod logging;
 mod obsidian;
+mod palette;
 mod prefs;
 mod shell;
 mod state;
@@ -45,6 +46,7 @@ pub static ICON_DATA_URL: LazyLock<String> = LazyLock::new(|| {
 const THEMES_CSS: &str = include_str!("../assets/themes.css");
 const APP_CSS: &str = include_str!("../assets/app.css");
 const DESKTOP_CSS: &str = include_str!("../assets/desktop.css");
+const PALETTE_CSS: &str = include_str!("../assets/palette.css");
 const EDITOR_JS: &str = include_str!("../assets/editor.js");
 
 /// Values computed before the window exists.
@@ -193,7 +195,7 @@ fn main() {
         "<meta name=\"color-scheme\" content=\"light dark\">\
          <script>document.documentElement.dataset.theme='{theme}';document.documentElement.dataset.appearance='{appearance}';\
          document.documentElement.lang='{lang_code}';document.documentElement.style.colorScheme='{appearance}';</script>\
-         <style>{THEMES_CSS}</style><style>{APP_CSS}</style><style>{DESKTOP_CSS}</style>\
+         <style>{THEMES_CSS}</style><style>{APP_CSS}</style><style>{DESKTOP_CSS}</style><style>{PALETTE_CSS}</style>\
          <script>{EDITOR_JS}</script>"
     );
 
