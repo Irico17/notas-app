@@ -273,6 +273,11 @@ pub struct AppState {
     pub sync: Signal<std::collections::BTreeMap<String, FolderSync>>,
     pub sync_sheet: Signal<Option<SyncSheet>>,
     pub sync_account: Signal<Option<SyncAccount>>,
+
+    /// Quick switcher / command palette (`None` = closed).
+    pub palette: Signal<Option<crate::palette::Palette>>,
+    /// Notes opened in this session, most recent first (quick switcher boost).
+    pub recent: Signal<Vec<String>>,
 }
 
 impl AppState {

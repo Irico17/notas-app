@@ -40,6 +40,12 @@ pub enum EdCmd {
     /// Note paths for `[[` completion.
     SetNotes(Vec<String>),
     SetPlaceholder(String),
+    /// Insert text at the cursor (replacing the selection).
+    Insert(String),
+    /// Select a 1-based line and scroll it into view.
+    GotoLine(usize),
+    /// Insert an empty table at the cursor.
+    InsertTable,
     /// Current document text.
     Get(oneshot::Sender<String>),
     /// Selected text ("" when nothing is selected).
@@ -102,6 +108,9 @@ pub async fn run(mut rx: UnboundedReceiver<EdCmd>) {
                     EdCmd::RenameMedia(from, to) => json!({"op": "renameMedia", "from": from, "to": to}),
                     EdCmd::SetNotes(list) => json!({"op": "notes", "list": list}),
                     EdCmd::SetPlaceholder(text) => json!({"op": "placeholder", "text": text}),
+                    EdCmd::Insert(text) => json!({"op": "insert", "text": text}),
+                    EdCmd::GotoLine(line) => json!({"op": "gotoLine", "line": line}),
+                    EdCmd::InsertTable => json!({"op": "table"}),
                     EdCmd::Get(tx) => {
                         let id = next_id;
                         next_id += 1;

@@ -29,6 +29,8 @@ for (;;) {
       case "ghost": E.ghost(ID, m.text); break;
       case "commit": E.commit(ID, m.text); break;
       case "insert": E.insert(ID, m.text); break;
+      case "gotoLine": E.gotoLine(ID, m.line); break;
+      case "table": E.insertTable(ID); break;
       case "media": E.addMedia(ID, m.name, m.url); break;
       case "register": E.registerMedia(m.name, m.url); break;
       case "replaceAll": E.set(ID, m.text); flush(); break;
@@ -69,7 +71,7 @@ for (;;) {
 pub const SHELL: &str = r##"
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const COMBOS = new Set(["Mod+N", "Mod+Enter", "Mod+F", "Mod+J", "Mod+Shift+Space", "Mod+Shift+T",
-  "Escape", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Mod+,", "Mod+\\"]);
+  "Escape", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Mod+,", "Mod+\\", "Mod+O", "Mod+P", "Mod+Shift+N"]);
 window.addEventListener("keydown", (e) => {
   if (e.isComposing || e.repeat && e.key !== "Escape") return;
   const a = document.activeElement;

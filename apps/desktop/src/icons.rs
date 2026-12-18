@@ -8,6 +8,18 @@ fn paths(name: &str) -> &'static str {
         "folder" => {
             r#"<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>"#
         }
+        "template" => {
+            r#"<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h3M8 15h3M13.5 11h2.5v6h-2.5z"/>"#
+        }
+        "table" => {
+            r#"<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M3 15h18M9 5v14M15 5v14"/>"#
+        }
+        "theme" => {
+            r#"<path d="M12 3a9 9 0 1 0 9 9c0-1.7-1.3-2.4-2.6-2.1l-1.6.4A2.5 2.5 0 0 1 14 7.8V7a4 4 0 0 0-2-4z"/><circle cx="7.5" cy="12" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="12" cy="16.5" r="1"/>"#
+        }
+        "contrast" => {
+            r#"<circle cx="12" cy="12" r="8"/><path d="M12 4v16"/><path d="M12 7h3M12 11h4.5M12 15h4M12 19h2"/>"#
+        }
         "folder-plus" => {
             r#"<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v5M9.5 13h5"/>"#
         }

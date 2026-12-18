@@ -231,6 +231,74 @@ impl Vault {
         Ok(out)
     }
 
+    /// Template settings from `.obsidian/templates.json` (defaults when missing).
+    pub fn template_config(&self) -> crate::templates::TemplateConfig {
+        let json = fs::read_to_string(self.root.join(".obsidian").join("templates.json")).ok();
+        crate::templates::templates_config_from_obsidian(json.as_deref())
+    }
+
+    /// Vault-relative folders (hidden ones skipped) up to `depth` levels, sorted.
+    pub fn folders(&self, depth: usize) -> Vec<String> {
+        fn go(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) {
+            if depth == 0 {
+                return;
+            }
+            let Ok(rd) = fs::read_dir(dir) else { return };
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') || !e.file_type().is_ok_and(|t| t.is_dir()) {
+                    continue;
+                }
+                let rel = join_rel(prefix, &name);
+                go(&e.path(), &rel, depth - 1, out);
+                out.push(rel);
+            }
+        }
+        let mut out = Vec::new();
+        go(&self.root, "", depth, &mut out);
+        out.sort_by_key(|p| p.to_lowercase());
+        out
+    }
+
+    /// The templates folder: `override_folder` if set, else Obsidian's `templates.json`
+    /// folder, else a folder named like `Plantillas` / `Templates` (up to 3 levels deep).
+    /// Only existing folders are returned.
+    pub fn templates_folder(&self, override_folder: &str) -> Option<String> {
+        let exists = |rel: &str| self.resolve(rel).is_ok_and(|p| p.is_dir());
+        let o = normalize_rel(override_folder.trim());
+        if !o.is_empty() {
+            return exists(&o).then_some(o);
+        }
+        if let Some(f) = self.template_config().folder.filter(|f| exists(f)) {
+            return Some(f);
+        }
+        crate::templates::detect_templates_folder(&self.folders(3))
+    }
+
+    /// Templates (vault-relative `.md` paths) inside `folder`, sorted by name.
+    pub fn list_templates(&self, folder: &str) -> Vec<String> {
+        let folder = normalize_rel(folder);
+        let Ok(dir) = self.resolve(&folder) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let _ = walk(&dir, &folder, &mut |rel, _| {
+            if rel.to_ascii_lowercase().ends_with(".md") {
+                out.push(rel.to_string());
+            }
+        });
+        out.sort_by_key(|p| p.to_lowercase());
+        out
+    }
+
+    /// Creates a note at the first free variant of `rel` (`name 2.md`...), creating parent
+    /// folders. Returns the path written.
+    pub fn create_note(&self, rel: &str, content: &str) -> Result<String> {
+        let rel = self.free_rel(&with_md(&normalize_rel(rel)), None)?;
+        atomic_create(&self.resolve(&rel)?, content.as_bytes())?;
+        Ok(rel)
+    }
+
     /// A cheap fingerprint of the notes on disk (paths, sizes and modification times of every
     /// `.md`, hidden folders skipped). It changes when a note is added, removed, renamed or
     /// edited by any program. `skip` leaves one note out (e.g. the one open in the editor).
@@ -1175,5 +1243,61 @@ mod tests {
         );
         assert!(config_dir().ends_with("notas"));
         assert!(default_notes_dir().ends_with("Notas"));
+    }
+    #[test]
+    fn templates_folder_and_create() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::open(dir.path(), Lang::Es).unwrap();
+        assert_eq!(v.templates_folder(""), None);
+        fs::create_dir_all(dir.path().join("Recursos/99-Plantillas/Sub")).unwrap();
+        fs::write(
+            dir.path().join("Recursos/99-Plantillas/Diaria.md"),
+            "# {{title}}",
+        )
+        .unwrap();
+        fs::write(dir.path().join("Recursos/99-Plantillas/Sub/Clase.md"), "x").unwrap();
+        fs::write(dir.path().join("Recursos/99-Plantillas/foto.png"), "x").unwrap();
+        assert_eq!(
+            v.templates_folder("").as_deref(),
+            Some("Recursos/99-Plantillas")
+        );
+        assert_eq!(
+            v.list_templates("Recursos/99-Plantillas"),
+            [
+                "Recursos/99-Plantillas/Diaria.md",
+                "Recursos/99-Plantillas/Sub/Clase.md"
+            ]
+        );
+        // Obsidian's setting wins over the name; a missing folder is ignored.
+        fs::create_dir_all(dir.path().join(".obsidian")).unwrap();
+        fs::create_dir_all(dir.path().join("Modelos")).unwrap();
+        fs::write(
+            dir.path().join(".obsidian/templates.json"),
+            r#"{"folder":"Modelos","dateFormat":"DD-MM"}"#,
+        )
+        .unwrap();
+        assert_eq!(v.templates_folder("").as_deref(), Some("Modelos"));
+        assert_eq!(v.template_config().date_format, "DD-MM");
+        fs::write(
+            dir.path().join(".obsidian/templates.json"),
+            r#"{"folder":"Nope"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            v.templates_folder("").as_deref(),
+            Some("Recursos/99-Plantillas")
+        );
+        // The user's override wins, only if it exists.
+        assert_eq!(v.templates_folder("Modelos/").as_deref(), Some("Modelos"));
+        assert_eq!(v.templates_folder("Falta"), None);
+        assert!(v.list_templates("Falta").is_empty());
+
+        let a = v.create_note("Clase/Nueva", "hola").unwrap();
+        assert_eq!(a, "Clase/Nueva.md");
+        let b = v.create_note("Clase/Nueva.md", "otra").unwrap();
+        assert_eq!(b, "Clase/Nueva 2.md");
+        assert_eq!(v.read(&a).unwrap(), "hola");
+        // `..` never leaves the vault.
+        assert_eq!(v.create_note("../fuera", "x").unwrap(), "fuera.md");
     }
 }

@@ -461,6 +461,7 @@ pub fn open_note(state: AppState, path: String) {
                 c.set(created);
                 let mut sel = state.selected;
                 sel.set(Some(path.clone()));
+                crate::palette::remember(state, &path);
                 let text = load_text(state, stamp, &full);
                 let mut title = state.title;
                 title.set(stem(&path));
@@ -1839,6 +1840,11 @@ pub fn on_key(state: AppState, combo: &str) {
             let mut s = state.settings_open;
             s.set(Some(SettingsTab::General));
         }
+        "Mod+O" | "Mod+P" => crate::palette::toggle(state, crate::palette::Mode::Notes),
+        "Mod+Shift+N" => crate::palette::open(
+            state,
+            crate::palette::Mode::Templates(crate::palette::TemplateUse::NewNote),
+        ),
         "Alt+1" => dest_shortcut(state, 1),
         "Alt+2" => dest_shortcut(state, 2),
         "Alt+3" => dest_shortcut(state, 3),
@@ -1866,7 +1872,9 @@ pub fn toggle_sidebar(state: AppState) {
 }
 
 fn escape(state: AppState) {
-    if *state.popover.peek() != Popover::None {
+    if state.palette.peek().is_some() {
+        crate::palette::close(state, true);
+    } else if *state.popover.peek() != Popover::None {
         close_popover(state);
     } else if !matches!(*state.ai.peek(), AiUi::Idle)
         && !matches!(*state.ai.peek(), AiUi::Running { .. })

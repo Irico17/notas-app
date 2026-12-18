@@ -82,6 +82,104 @@ pub fn search(
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
+/// A line of a note that matches a full-text query (see [`find_in_text`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextHit {
+    /// 0-based line number in the searched text.
+    pub line: usize,
+    /// The line, trimmed and cut around the first match (`…` marks cuts).
+    pub snippet: String,
+    /// Matched ranges in `snippet`, as `(start, end)` character indices, ascending.
+    pub ranges: Vec<(usize, usize)>,
+}
+
+/// Lines of `text` containing every word of `query` (case- and accent-insensitive), in
+/// order, at most `max`. Each snippet keeps about 30 characters before the first match and
+/// is at most ~110 characters long.
+pub fn find_in_text(text: &str, query: &str, max: usize) -> Vec<TextHit> {
+    let terms: Vec<Vec<char>> = query
+        .split_whitespace()
+        .map(|w| crate::fuzzy::fold_indexed(w).0)
+        .filter(|t| !t.is_empty())
+        .collect();
+    let mut out = Vec::new();
+    if terms.is_empty() {
+        return out;
+    }
+    for (n, line) in text.lines().enumerate() {
+        if out.len() >= max {
+            break;
+        }
+        let (h, map) = crate::fuzzy::fold_indexed(line);
+        let mut ranges: Vec<(usize, usize)> = Vec::new();
+        let mut all = true;
+        for t in &terms {
+            let mut found = false;
+            let mut i = 0;
+            while i + t.len() <= h.len() {
+                if h[i..i + t.len()] == **t {
+                    ranges.push((map[i], map[i + t.len() - 1] + 1));
+                    found = true;
+                    i += t.len();
+                } else {
+                    i += 1;
+                }
+            }
+            if !found {
+                all = false;
+                break;
+            }
+        }
+        if !all {
+            continue;
+        }
+        ranges.sort_unstable();
+        let chars: Vec<char> = line.chars().collect();
+        let lead = chars.iter().take_while(|c| c.is_whitespace()).count();
+        let first = ranges[0].0;
+        let start = if first > lead + 30 { first - 30 } else { lead };
+        let end = (start + 110).min(chars.len());
+        let end = end.max(ranges[0].1.min(chars.len()));
+        let mut snippet = String::new();
+        let shift = if start > lead {
+            snippet.push('…');
+            1
+        } else {
+            0
+        };
+        snippet.extend(&chars[start..end]);
+        let snippet_trim = snippet.trim_end().len();
+        snippet.truncate(snippet_trim);
+        let len = snippet.chars().count();
+        if end < chars.len() {
+            snippet.push('…');
+        }
+        let mut merged: Vec<(usize, usize)> = Vec::new();
+        for (a, b) in ranges {
+            if b <= start || a >= end {
+                continue;
+            }
+            let (a, b) = (
+                a.max(start) - start + shift,
+                (b.min(end) - start + shift).min(len),
+            );
+            if a >= b {
+                continue;
+            }
+            match merged.last_mut() {
+                Some(last) if a <= last.1 => last.1 = last.1.max(b),
+                _ => merged.push((a, b)),
+            }
+        }
+        out.push(TextHit {
+            line: n,
+            snippet,
+            ranges: merged,
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,5 +259,32 @@ mod tests {
         };
         assert_eq!(search(&notes, &reader, "cancion"), vec![0]);
         assert_eq!(calls.get(), 0);
+    }
+    #[test]
+    fn text_hits() {
+        let text =
+            "# Título\n\nHablamos de la CANCIÓN y de redes\nnada\n   canción sin redes canción";
+        let hits = find_in_text(text, "cancion redes", 10);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].line, 2);
+        assert_eq!(hits[0].snippet, "Hablamos de la CANCIÓN y de redes");
+        assert_eq!(hits[0].ranges, [(15, 22), (28, 33)]);
+        assert_eq!(hits[1].line, 4);
+        assert_eq!(hits[1].snippet, "canción sin redes canción");
+        assert_eq!(hits[1].ranges, [(0, 7), (12, 17), (18, 25)]);
+        assert!(find_in_text(text, "zzz", 10).is_empty());
+        assert!(find_in_text(text, "  ", 10).is_empty());
+        assert_eq!(find_in_text(text, "canción", 1).len(), 1);
+    }
+
+    #[test]
+    fn text_hit_snippet_is_cut() {
+        let line = format!("{} objetivo {}", "a".repeat(80), "b".repeat(200));
+        let h = &find_in_text(&line, "objetivo", 5)[0];
+        assert!(h.snippet.starts_with('…') && h.snippet.ends_with('…'));
+        let chars: Vec<char> = h.snippet.chars().collect();
+        let (a, b) = h.ranges[0];
+        assert_eq!(chars[a..b].iter().collect::<String>(), "objetivo");
+        assert!(chars.len() <= 113);
     }
 }

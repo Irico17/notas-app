@@ -251,6 +251,12 @@ pub struct Settings {
     pub side_collapsed: bool,
     /// Folders synced with GitHub (desktop).
     pub sync: Vec<SyncTarget>,
+    /// Templates folder, vault-relative (`""` = Obsidian's `templates.json`, else a folder
+    /// named like `Plantillas` / `Templates`).
+    pub templates_folder: String,
+    /// Default template per folder: vault-relative folder (`""` = whole vault) → template
+    /// path, used for notes created from the quick switcher.
+    pub folder_templates: BTreeMap<String, String>,
     /// Unknown keys, preserved.
     #[serde(flatten)]
     pub extra: Extra,
@@ -276,6 +282,8 @@ impl Default for Settings {
             new_note_folder: String::new(),
             side_collapsed: false,
             sync: Vec::new(),
+            templates_folder: String::new(),
+            folder_templates: BTreeMap::new(),
             extra: Extra::new(),
         }
     }
@@ -319,6 +327,8 @@ lenient_struct!(Settings {
     new_note_folder,
     side_collapsed,
     sync,
+    templates_folder,
+    folder_templates,
 });
 
 impl Settings {
@@ -507,6 +517,20 @@ mod tests {
         s.remove_sync_target("d:\\x");
         assert_eq!(s.sync.len(), 2);
         assert!(Settings::default().sync.is_empty());
+    }
+
+    #[test]
+    fn template_settings() {
+        let s = Settings::default();
+        assert!(s.templates_folder.is_empty() && s.folder_templates.is_empty());
+        let s = Settings::from_json(
+            r#"{"templates_folder":"Plantillas","folder_templates":{"Clase":"Plantillas/Clase.md"}}"#,
+        );
+        assert_eq!(s.templates_folder, "Plantillas");
+        assert_eq!(s.folder_templates["Clase"], "Plantillas/Clase.md");
+        assert_eq!(Settings::from_json(&s.to_json()), s);
+        let bad = Settings::from_json(r#"{"folder_templates":[1]}"#);
+        assert!(bad.folder_templates.is_empty());
     }
 
     #[test]
