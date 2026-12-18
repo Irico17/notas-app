@@ -23,7 +23,7 @@ chrono = { workspace = true }
 tokio = { version = "1", features = ["sync", "time", "rt", "macros"] }
 futures-util = "0.3"
 base64 = "0.22"
-global-hotkey = "0.7"
+global-hotkey = "0.11"
 rfd = "0.17"
 sys-locale = "0.3"
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
