@@ -14,7 +14,7 @@ let timer = null;
 const sendChange = () => { timer = null; dioxus.send({ ev: "change", value: E.get(ID) }); };
 const flush = () => { if (timer) { clearTimeout(timer); } sendChange(); };
 E.onChange(ID, () => { if (timer) clearTimeout(timer); timer = setTimeout(sendChange, 60); });
-E.onPaste(ID, (p) => dioxus.send({ ev: "paste", name: p.name, data: p.dataUrl }));
+E.onPaste(ID, (p) => dioxus.send({ ev: "paste", name: p.name, orig: p.orig || "", data: p.dataUrl }));
 E.onLink(ID, (l) => dioxus.send({ ev: "link", kind: l.kind, target: l.target }));
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
 dioxus.send({ ev: "ready" });
@@ -29,9 +29,10 @@ for (;;) {
       case "ghost": E.ghost(ID, m.text); break;
       case "commit": E.commit(ID, m.text); break;
       case "insert": E.insert(ID, m.text); break;
-      case "media": E.addMedia(ID, m.name, m.url); break;
+      case "media": E.addMedia(ID, m.name, m.url, m.text); break;
       case "register": E.registerMedia(m.name, m.url); break;
       case "replaceAll": E.set(ID, m.text); flush(); break;
+      case "replaceDoc": E.replaceDoc(ID, m.text); flush(); break;
       case "replaceSel": E.replaceSelection(ID, m.text); break;
       case "appendEnd": {
         E.setCursor(ID, "end");
@@ -46,12 +47,7 @@ for (;;) {
         if (el) el.dispatchEvent(new KeyboardEvent("keydown", { key: "l", code: "KeyL", bubbles: true, cancelable: true, ...mod }));
         break;
       }
-      case "renameMedia": {
-        const cur = E.get(ID);
-        const next = cur.split("![[" + m.from + "]]").join("![[" + m.to + "]]");
-        if (next !== cur) { E.set(ID, next); flush(); }
-        break;
-      }
+      case "replaceText": if (E.replaceText(ID, m.from, m.to)) flush(); break;
       case "notes": E.setNotes(m.list); break;
       case "placeholder": E.setPlaceholder(ID, m.text); break;
       case "readonly": E.setReadOnly(ID, m.on); break;

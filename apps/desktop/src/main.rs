@@ -6,6 +6,7 @@ mod ai;
 mod bus;
 mod disk;
 mod editor;
+mod history;
 mod i18n;
 mod icons;
 mod instance;
@@ -205,7 +206,10 @@ fn main() {
         .with_close_behaviour(WindowCloseBehaviour::WindowHides)
         .with_exits_when_last_window_closes(false)
         .with_data_directory(data_dir)
-        .with_disable_context_menu(!cfg!(debug_assertions));
+        .with_disable_context_menu(!cfg!(debug_assertions))
+        // Native HTML drag and drop, so images dropped from the file manager reach the editor
+        // with their bytes (Dioxus' own handler replaces them with a placeholder on Windows).
+        .with_disable_drag_drop_handler(true);
     // Debug builds: optional DevTools protocol port for automated UI checks.
     #[cfg(all(debug_assertions, windows))]
     if let Ok(port) = std::env::var("NOTAS_DEVTOOLS_PORT") {

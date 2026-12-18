@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod editor_pane;
+pub mod history_sheet;
 pub mod list;
 pub mod settings;
 pub mod sidebar;

@@ -7,6 +7,7 @@
 
 mod error;
 mod github;
+mod history;
 mod process;
 
 use std::collections::{BTreeMap, HashSet};
@@ -21,6 +22,7 @@ pub use github::{
     set_github_token, suggest_repo_name, token_user, valid_repo_name, RemoteRepo,
 };
 
+pub use history::{file_at, file_history, repo_root, Commit, HISTORY_LIMIT};
 use process::{Git, LOCAL, NETWORK};
 
 /// Last commit of the repository.

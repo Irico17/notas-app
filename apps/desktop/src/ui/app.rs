@@ -18,6 +18,7 @@ use crate::system;
 use crate::tray;
 use crate::ui::cls;
 use crate::ui::editor_pane::EditorPane;
+use crate::ui::history_sheet::HistorySheetView;
 use crate::ui::list::{ItemMenu, NoteList};
 use crate::ui::settings::SettingsSheet;
 use crate::ui::sidebar::Sidebar;
@@ -289,12 +290,19 @@ pub fn App() -> Element {
         }
     });
 
-    // Vault attachments for the editor: /attachment/<name>. Only files inside the vault.
+    // Vault attachments for the editor: /attachment/<link>, resolved from the open note like
+    // Obsidian does. Only regular files inside the vault, up to MAX_ATTACHMENT_BYTES.
     use_asset_handler("attachment", move |req, responder| {
         let name = percent_decode(req.uri().path().trim_start_matches("/attachment/"));
         let vault = state.vault.peek().clone();
+        let note = vault
+            .as_ref()
+            .map(|v| actions::editing_note_rel(state, v))
+            .unwrap_or_default();
         std::thread::spawn(move || {
-            let found = vault.and_then(|v| v.attachment_path(&name));
+            let found = vault.and_then(|v| v.embed_path(&note, &name)).filter(|p| {
+                std::fs::metadata(p).is_ok_and(|m| m.len() <= notas_core::MAX_ATTACHMENT_BYTES)
+            });
             let resp = match found.and_then(|p| std::fs::read(&p).ok().map(|b| (p, b))) {
                 Some((p, bytes)) => Response::builder()
                     .status(200)
@@ -349,6 +357,7 @@ pub fn App() -> Element {
         if state.sync_sheet.read().is_some() {
             SyncSheetView {}
         }
+        HistorySheetView {}
         Toasts {}
     }
 }

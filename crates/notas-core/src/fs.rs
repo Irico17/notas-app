@@ -10,6 +10,9 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use crate::attach::{
+    embed_link, join_within, link_style_from_obsidian, percent_decode, resolve_link, LinkStyle,
+};
 use crate::compose::{append_separator, apply_append, plan_capture, render_template};
 use crate::links::{rename_wikilinks, LinkRename};
 use crate::meta::{file_stem, note_meta};
@@ -111,6 +114,8 @@ pub struct Vault {
     pub lang: Lang,
     /// Daily-note template (vault-relative) from `daily-notes.json`, used when creating one.
     pub daily_template: Option<String>,
+    /// How new embeds are written (`useMarkdownLinks` / `newLinkFormat` from `app.json`).
+    pub links: LinkStyle,
 }
 
 impl Vault {
@@ -127,6 +132,15 @@ impl Vault {
         let daily = fs::read_to_string(obs.join("daily-notes.json")).ok();
         let app = fs::read_to_string(obs.join("app.json")).ok();
         let mut layout = layout_from_obsidian(daily.as_deref(), app.as_deref(), lang);
+        if !attachment_folder_set(app.as_deref()) {
+            // No Obsidian setting: an existing "Adjuntos" / "Attachments" folder, else the root.
+            if let Some(dir) = DEFAULT_ATTACHMENT_DIRS
+                .iter()
+                .find(|d| root.join(d).is_dir())
+            {
+                layout.attachments_folder = (*dir).to_string();
+            }
+        }
         let other = match lang {
             Lang::Es => Lang::En,
             Lang::En => Lang::Es,
@@ -142,6 +156,7 @@ impl Vault {
             layout.inbox_file = rel;
         }
         Ok(Vault {
+            links: link_style_from_obsidian(app.as_deref()),
             daily_template: daily_template_from_obsidian(daily.as_deref()),
             root,
             layout,
@@ -555,6 +570,89 @@ impl Vault {
     }
 }
 
+/// Folders used for attachments when `.obsidian/app.json` does not say (first that exists).
+const DEFAULT_ATTACHMENT_DIRS: [&str; 2] = ["Adjuntos", "Attachments"];
+
+/// `app.json` sets `attachmentFolderPath`.
+fn attachment_folder_set(app_json: Option<&str>) -> bool {
+    app_json
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|v| v.get("attachmentFolderPath").cloned())
+        .is_some_and(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+}
+
+/// Largest attachment served to the editor / read back.
+pub const MAX_ATTACHMENT_BYTES: u64 = 64 * 1024 * 1024;
+
+impl Vault {
+    /// Saves an attachment for `note_rel` (see [`Vault::save_attachment`]) and returns its
+    /// vault-relative path and the embed to insert (`![[name]]` or `![](path)` following
+    /// the vault's link style; the name alone only when unique in the vault).
+    pub fn save_attachment_link(
+        &self,
+        note_rel: &str,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<(String, String)> {
+        let saved = self.save_attachment(note_rel, name, bytes)?;
+        let rel = join_rel(&self.attachments_dir(note_rel), &saved);
+        let wanted = saved.to_lowercase();
+        let mut same_name = 0u32;
+        let _ = walk(&self.root, "", &mut |r, _| {
+            if r.rsplit('/')
+                .next()
+                .is_some_and(|f| f.to_lowercase() == wanted)
+            {
+                same_name += 1;
+            }
+        });
+        let link = embed_link(self.links, note_rel, &rel, same_name <= 1);
+        Ok((rel, link))
+    }
+
+    /// Finds the file an embed of `note_rel` points to (`foto.png`, `foto.png|300`,
+    /// `img/foto.png`, `../adj/foto%20b.png`), like Obsidian ([`resolve_link`]). Only regular
+    /// files inside the vault (symbolic links leading out of it are refused); hidden folders
+    /// are skipped by the vault-wide search.
+    pub fn embed_path(&self, note_rel: &str, link: &str) -> Option<PathBuf> {
+        let link = link.split(['|', '#']).next().unwrap_or_default().trim();
+        let mut link = link.replace('\\', "/");
+        if link.contains('%') {
+            link = percent_decode(&link);
+        }
+        if link.is_empty() {
+            return None;
+        }
+        let inside = |p: PathBuf| -> Option<PathBuf> {
+            let root = self.root.canonicalize().ok()?;
+            let real = p.canonicalize().ok()?;
+            (real.starts_with(&root) && real.is_file()).then_some(p)
+        };
+        // Fast paths: next to the note, vault path, attachments folder.
+        let note_dir = parent_rel(&normalize_rel(note_rel)).to_string();
+        let mut quick: Vec<String> = Vec::new();
+        quick.extend(join_within(&note_dir, &link));
+        if !(link.starts_with("./") || link.starts_with("../")) {
+            quick.push(normalize_rel(&link));
+            quick.extend(join_within(&self.attachments_dir(note_rel), &link));
+        }
+        for rel in quick {
+            if let Ok(p) = self.resolve(&rel) {
+                if p.is_file() {
+                    return inside(p);
+                }
+            }
+        }
+        if link.starts_with("./") || link.starts_with("../") {
+            return None;
+        }
+        let mut files = Vec::new();
+        let _ = walk(&self.root, "", &mut |r, _| files.push(r.to_string()));
+        let rel = resolve_link(&files, &link, note_rel)?;
+        inside(self.resolve(rel).ok()?)
+    }
+}
+
 /// Whether two paths are the same file (case-insensitive disks: same name ignoring case).
 fn same_file(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
@@ -886,6 +984,67 @@ mod tests {
             dir.path().join("deep/er").join("voz.webm")
         );
         assert!(v.attachment_path("missing.png").is_none());
+    }
+
+    #[test]
+    fn attachment_links_and_embeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // No Obsidian setting + an "Adjuntos" folder: pasted images go there.
+        fs::create_dir_all(root.join("Adjuntos")).unwrap();
+        let v = Vault::open(root, Lang::Es).unwrap();
+        assert_eq!(v.attachments_dir("Notas/a.md"), "Adjuntos");
+        let (rel, link) = v
+            .save_attachment_link("Notas/a.md", "Pegado 20261218143005.png", b"PNG1")
+            .unwrap();
+        assert_eq!(rel, "Adjuntos/Pegado 20261218143005.png");
+        assert_eq!(link, "![[Pegado 20261218143005.png]]");
+        // Same name elsewhere in the vault: the link carries the path.
+        fs::create_dir_all(root.join("Otro")).unwrap();
+        fs::write(root.join("Otro/foto.png"), b"X").unwrap();
+        let (_, link) = v
+            .save_attachment_link("Notas/a.md", "foto.png", b"Y")
+            .unwrap();
+        assert_eq!(link, "![[Adjuntos/foto.png]]");
+        // Embeds resolve like Obsidian: next to the note, then shortest path.
+        assert_eq!(
+            v.embed_path("Otro/n.md", "foto.png").unwrap(),
+            root.join("Otro/foto.png")
+        );
+        assert_eq!(
+            v.embed_path("Notas/a.md", "foto.png|200").unwrap(),
+            root.join("Adjuntos").join("foto.png")
+        );
+        assert_eq!(
+            v.embed_path("Notas/a.md", "../Adjuntos/Pegado%2020261218143005.png")
+                .unwrap(),
+            root.join("Adjuntos/Pegado 20261218143005.png")
+        );
+        assert!(v.embed_path("a.md", "../../secret.png").is_none());
+        assert!(v.embed_path("a.md", "C:/Windows/win.ini").is_none());
+        assert!(v.embed_path("a.md", "nada.png").is_none());
+
+        // Obsidian settings: markdown links, relative format, "./img" next to the note.
+        let dir2 = tempfile::tempdir().unwrap();
+        let r2 = dir2.path();
+        fs::create_dir_all(r2.join(".obsidian")).unwrap();
+        fs::create_dir_all(r2.join("Adjuntos")).unwrap();
+        fs::write(
+            r2.join(".obsidian/app.json"),
+            r#"{"attachmentFolderPath":"./img","useMarkdownLinks":true,"newLinkFormat":"relative"}"#,
+        )
+        .unwrap();
+        let v2 = Vault::open(r2, Lang::En).unwrap();
+        let (rel, link) = v2
+            .save_attachment_link("P/n.md", "Pasted image 1.png", b"Z")
+            .unwrap();
+        assert_eq!(rel, "P/img/Pasted image 1.png");
+        assert_eq!(link, "![](img/Pasted%20image%201.png)");
+        assert_eq!(
+            v2.embed_path("P/n.md", "img/Pasted%20image%201.png")
+                .unwrap(),
+            r2.join("P/img/Pasted image 1.png")
+        );
     }
 
     #[test]

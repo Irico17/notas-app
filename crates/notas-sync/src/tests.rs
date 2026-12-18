@@ -507,3 +507,54 @@ fn conflict_names_are_unique() {
     let dot = conflict_name(t.path(), ".gitignore");
     assert!(dot.starts_with(".gitignore (confl"), "{dot}");
 }
+
+#[test]
+fn history_of_a_note_follows_renames() {
+    let t = tmp();
+    let repo = t.path().join("vault");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    // Not committed yet: no history, no error.
+    write(&repo.join("Notas/a b.md"), "uno\n");
+    assert!(file_history(&repo, "Notas/a b.md").unwrap().is_empty());
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "primera"]);
+    write(&repo.join("Notas/a b.md"), "uno\ndos\n");
+    git(&repo, &["commit", "-q", "-am", "segunda"]);
+    git(&repo, &["mv", "Notas/a b.md", "Notas/c d.md"]);
+    git(&repo, &["commit", "-q", "-m", "renombrada"]);
+    write(&repo.join("Notas/c d.md"), "uno\ndos\ntres\n");
+    git(&repo, &["commit", "-q", "-am", "tercera"]);
+    write(&repo.join("otra.md"), "x\n");
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "otra nota"]);
+
+    assert_eq!(
+        repo_root(&repo.join("Notas/c d.md")).map(|p| same_path(&p, &repo)),
+        Some(true)
+    );
+    let h = file_history(&repo, "Notas/c d.md").unwrap();
+    let summaries: Vec<&str> = h.iter().map(|c| c.summary.as_str()).collect();
+    assert_eq!(summaries, ["tercera", "renombrada", "segunda", "primera"]);
+    assert_eq!(h[0].author, "Notas Test");
+    assert!(h[0].time_ms > 0);
+    assert_eq!(h[3].path, "Notas/a b.md");
+    assert_eq!(
+        file_at(&repo, &h[2].id, &h[2].path)
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "uno\ndos\n"
+    );
+    assert_eq!(
+        file_at(&repo, &h[3].id, &h[3].path)
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "uno\n"
+    );
+    assert!(file_at(&repo, &h[3].id, "Notas/c d.md").is_err());
+    // From a subfolder of the repository.
+    let sub = file_history(&repo.join("Notas"), "c d.md").unwrap();
+    assert_eq!(sub.len(), 4);
+    // Reading history never changes the repository.
+    assert_eq!(git(&repo, &["status", "--porcelain"]), "");
+}
