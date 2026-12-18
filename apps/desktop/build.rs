@@ -4,11 +4,9 @@
 fn main() {
     println!("cargo:rerun-if-changed=assets/icons/icon.ico");
     println!("cargo:rerun-if-changed=build.rs");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        return;
-    }
+    // Only when building on Windows *for* Windows (winresource needs the host toolchain).
     #[cfg(windows)]
-    {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let version = env!("CARGO_PKG_VERSION");
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/icons/icon.ico")
