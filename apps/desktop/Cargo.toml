@@ -26,7 +26,7 @@ base64 = "0.22"
 global-hotkey = "0.7"
 rfd = "0.17"
 sys-locale = "0.3"
-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 getrandom = "0.3"
 dirs = "6"
 
