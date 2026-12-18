@@ -79,7 +79,7 @@ jobs:
       - run: >
           wasm-bindgen --target web --out-dir crates/notas-wasm/pkg
           target/wasm32-unknown-unknown/release/notas_wasm.wasm
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: notas-wasm-pkg
           path: crates/notas-wasm/pkg
