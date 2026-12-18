@@ -43,6 +43,11 @@ fn bump(mut s: Signal<u64>) {
     s.set(v);
 }
 
+/// Vault-relative path of the note being edited (or where the compose text will be saved).
+pub fn editing_note_rel(state: AppState, vault: &Vault) -> String {
+    current_note_rel(state, vault)
+}
+
 fn now() -> chrono::NaiveDateTime {
     chrono::Local::now().naive_local()
 }
@@ -595,7 +600,7 @@ pub fn on_doc_change(state: AppState, text: String) {
     update_margin(state);
 }
 
-fn schedule_autosave(state: AppState) {
+pub(crate) fn schedule_autosave(state: AppState) {
     let mut g = state.autosave_gen;
     let gen = *g.peek() + 1;
     g.set(gen);
@@ -1352,32 +1357,48 @@ pub fn on_link(state: AppState, kind: &str, target: &str) {
 
 // attachments -----------------------------------------------------------------------------
 
-pub fn on_paste(state: AppState, name: String, data_url: String) {
+/// A pasted or dropped image the editor already shows as `![[name]]` (provisional): saves it in
+/// the attachments folder and swaps the text for the final embed when it differs (another
+/// name after de-duplication, a path, or a Markdown link per the vault's Obsidian settings).
+/// `orig` is the dropped file's name ("" for a pasted image).
+pub fn on_paste(state: AppState, name: String, orig: String, data_url: String) {
     let Some(vault) = state.vault.peek().clone() else {
         return;
     };
-    let Some(b64) = data_url.split_once(";base64,").map(|(_, b)| b.to_string()) else {
+    let Some((head, b64)) = data_url
+        .split_once(";base64,")
+        .map(|(h, b)| (h.to_string(), b.to_string()))
+    else {
         return;
     };
     let note_rel = current_note_rel(state, &vault);
+    let lang = state.lang();
     spawn_app(async move {
-        let n = name.clone();
-        let res = blocking(move || -> Result<String, String> {
+        let res = blocking(move || -> Result<(String, String), String> {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(b64.as_bytes())
                 .map_err(|e| e.to_string())?;
+            let file = if orig.trim().is_empty() {
+                let ext = head.rsplit('/').next().unwrap_or("png");
+                notas_core::pasted_image_name(lang, now(), ext)
+            } else {
+                orig
+            };
             vault
-                .save_attachment(&note_rel, &n, &bytes)
+                .save_attachment_link(&note_rel, &file, &bytes)
                 .map_err(|e| e.to_string())
         })
         .await;
         match res {
-            Some(Ok(saved)) => {
-                if saved != name {
+            Some(Ok((rel, link))) => {
+                let provisional = format!("![[{name}]]");
+                if link != provisional {
+                    let saved = rel.rsplit('/').next().unwrap_or(&rel).to_string();
                     state
                         .editor()
-                        .send(EdCmd::RegisterMedia(saved.clone(), data_url));
-                    state.editor().send(EdCmd::RenameMedia(name, saved));
+                        .send(EdCmd::RegisterMedia(saved, data_url.clone()));
+                    state.editor().send(EdCmd::RegisterMedia(rel, data_url));
+                    state.editor().send(EdCmd::ReplaceText(provisional, link));
                 }
             }
             Some(Err(e)) => {
@@ -1416,17 +1437,19 @@ pub fn pick_image(state: AppState) {
         let note_rel = current_note_rel(state, &vault);
         let name = file.file_name();
         let path = file.path().to_path_buf();
-        let res = blocking(move || -> Result<String, String> {
+        let res = blocking(move || -> Result<(String, String), String> {
             let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
             vault
-                .save_attachment(&note_rel, &name, &bytes)
+                .save_attachment_link(&note_rel, &name, &bytes)
                 .map_err(|e| e.to_string())
         })
         .await;
         match res {
-            Some(Ok(saved)) => state
-                .editor()
-                .send(EdCmd::AddMedia(saved.clone(), attachment_url(&saved))),
+            Some(Ok((rel, link))) => {
+                state
+                    .editor()
+                    .send(EdCmd::AddEmbed(rel.clone(), attachment_url(&rel), link))
+            }
             Some(Err(e)) => toast(
                 state,
                 ToastKind::Error,
@@ -1873,6 +1896,8 @@ fn escape(state: AppState) {
     {
         let mut a = state.ai;
         a.set(AiUi::Idle);
+    } else if crate::history::HISTORY.peek().is_some() {
+        crate::history::close();
     } else if state.sync_sheet.peek().is_some() {
         crate::sync::close_sheet(state);
     } else if state.settings_open.peek().is_some() {

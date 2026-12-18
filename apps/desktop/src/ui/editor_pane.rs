@@ -517,6 +517,10 @@ fn NoteMenu() -> Element {
                     {tr(lang, "view_on_github")}
                 }
             }
+            button { class: "pop-item", onclick: move |_| crate::history::open(state),
+                Icon { name: "history" }
+                {tr(lang, "history_title")}
+            }
             button { class: "pop-item", onclick: move |_| actions::reveal_note(state, p3.clone()),
                 Icon { name: "reveal" }
                 {tr(lang, "reveal")}

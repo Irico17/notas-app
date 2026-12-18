@@ -16,7 +16,7 @@ import { rust } from "@codemirror/lang-rust";
 import { css } from "@codemirror/lang-css";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
-import { livePreview, tablePreview, insertTable, setMediaResolver } from "./livepreview.js";
+import { livePreview, tablePreview, insertTable, setMediaResolver, setPreviewLang } from "./livepreview.js";
 import { theme, highlight } from "./theme.js";
 
 const PLACEHOLDERS = {
@@ -155,27 +155,40 @@ function toggleTask(view) {
 }
 
 // ---- pasted / dropped images -------------------------------------------------
+// The text goes in right away with a provisional name (same format the host uses:
+// "Pegado YYYYMMDDHHmmss.png" / "Pasted image ..." or the dropped file's name); the host
+// saves the file and, when the final link differs, swaps it with replaceText.
 const pad = (n) => String(n).padStart(2, "0");
 const usedNames = new Set();
-function pastedName(ext) {
-  const d = new Date();
-  const base = `Pasted image ${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-  let name = `${base}.${ext}`, i = 1;
-  while (media.has(name) || usedNames.has(name)) name = `${base}-${i++}.${ext}`;
+const PASTED = { es: "Pegado", en: "Pasted image" };
+function freeName(stem, ext) {
+  let name = `${stem}.${ext}`, i = 2;
+  while (media.has(name) || usedNames.has(name)) name = `${stem} ${i++}.${ext}`;
   usedNames.add(name);
   return name;
 }
+function pastedName(lang, ext) {
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  return freeName(`${PASTED[lang] || PASTED.es} ${stamp}`, ext);
+}
+function droppedName(file, ext) {
+  const base = String(file.name || "").split(/[\\/]/).pop().replace(/[\[\]#^|:*?"<>]/g, "").trim();
+  const dot = base.lastIndexOf(".");
+  const stem = (dot > 0 ? base.slice(0, dot) : base).trim();
+  return stem ? freeName(stem, (dot > 0 ? base.slice(dot + 1) : ext).toLowerCase()) : null;
+}
 const isImage = (f) => f && (f.type || "").startsWith("image/");
-function insertImages(inst, files, pos) {
+function insertImages(inst, files, pos, dropped) {
   const imgs = [...files].filter(isImage);
   if (!imgs.length) return false;
   Promise.all(imgs.map((f) => new Promise((res) => {
     const r = new FileReader();
     r.onload = () => {
       const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg").replace("svg+xml", "svg");
-      const name = pastedName(ext);
+      const name = (dropped && droppedName(f, ext)) || pastedName(inst.lang, ext);
       media.set(name, r.result);
-      res({ name, dataUrl: r.result });
+      res({ name, dataUrl: r.result, orig: dropped ? name : "" });
     };
     r.onerror = () => res(null);
     r.readAsDataURL(f);
@@ -216,7 +229,7 @@ function domHandlers(inst) {
       if (files.some(isImage)) {
         e.preventDefault();
         const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
-        return insertImages(inst, files, pos ?? undefined);
+        return insertImages(inst, files, pos ?? undefined, true);
       }
       if (files.every((f) => /^text\/|json|xml/.test(f.type) || /\.(md|txt|csv)$/i.test(f.name))) return false;
       e.preventDefault();
@@ -273,6 +286,7 @@ API.mount = (elementId, opts = {}) => {
   if (!parent) throw new Error("NotasEditor.mount: no element #" + elementId);
   if (instances.has(elementId)) API.destroy(elementId);
   const lang = opts.lang === "en" ? "en" : "es";
+  setPreviewLang(lang);
   const inst = {
     id: elementId, lang, readOnly: !!opts.readOnly, placeholder: opts.placeholder ?? PLACEHOLDERS[lang],
     phComp: new Compartment(), roComp: new Compartment(), onChange: null, onPaste: null, onLink: null,
@@ -308,6 +322,15 @@ API.reload = (id, value) => {
   for (const cb of i.geo) cb();
 };
 API.focus = (id) => need(id)?.view.focus();
+// Replaces the whole document as one normal edit (onChange fires, Ctrl+Z brings it back).
+API.replaceDoc = (id, value) => {
+  const i = need(id); if (!i) return;
+  const text = value == null ? "" : String(value);
+  const st = i.view.state;
+  if (st.doc.toString() === text) return;
+  i.view.dispatch({ changes: { from: 0, to: st.doc.length, insert: text },
+                    selection: { anchor: Math.min(st.selection.main.head, text.length) }, userEvent: "input.replace" });
+};
 API.insert = (id, text) => {
   const i = need(id); if (!i) return;
   i.view.dispatch(i.view.state.replaceSelection(String(text ?? "")), { scrollIntoView: true, userEvent: "input" });
@@ -432,12 +455,22 @@ function drawMargin(i) {
 }
 
 // Registers name -> url and inserts ![[name]] at the cursor (on its own line).
-API.addMedia = (id, name, url) => {
+// `text` (optional) is the embed to insert instead (e.g. a Markdown image link).
+API.addMedia = (id, name, url, text) => {
   const i = need(id); if (!i) return;
   media.set(name, url); usedNames.add(name);
   const head = i.view.state.selection.main.head;
   const line = i.view.state.doc.lineAt(head);
-  API.insert(id, `${head > line.from ? "\n" : ""}![[${name}]]\n`);
+  API.insert(id, `${head > line.from ? "\n" : ""}${text || `![[${name}]]`}\n`);
+};
+// Replaces the first occurrence of `from` with `to` as a normal edit (undoable, keeps the
+// cursor where it was relative to the text). Returns whether something was replaced.
+API.replaceText = (id, from, to) => {
+  const i = need(id); if (!i || !from) return false;
+  const k = i.view.state.doc.toString().indexOf(from);
+  if (k < 0) return false;
+  i.view.dispatch({ changes: { from: k, to: k + from.length, insert: String(to ?? "") }, userEvent: "input.paste" });
+  return true;
 };
 // Register a name -> url without touching the document (e.g. after saving an attachment)
 API.registerMedia = (name, url) => { media.set(name, url); };

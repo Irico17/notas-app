@@ -9,6 +9,9 @@ const hide = Decoration.replace({});
 // name -> url (string or Promise<string|null>). Set by index.js.
 let resolveMedia = () => null;
 export function setMediaResolver(fn) { resolveMedia = fn; }
+const MISSING = { es: "Imagen no encontrada: ", en: "Image not found: " };
+let missingLabel = MISSING.es;
+export function setPreviewLang(lang) { missingLabel = MISSING[lang] || MISSING.es; }
 
 const MIC_SVG =
   '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" ' +
@@ -23,21 +26,23 @@ class ImageWidget extends WidgetType {
     wrap.className = "cm-embed";
     const img = document.createElement("img");
     img.alt = this.src;
-    if (this.width) img.style.width = this.width + "px";
+    if (this.width) { img.style.width = this.width + "px"; img.style.maxHeight = "none"; }
     wrap.appendChild(img);
+    const missing = () => { wrap.classList.add("cm-embed-missing"); wrap.textContent = missingLabel + this.src; };
+    img.addEventListener("error", missing, { once: true });
     if (/^(https?:|data:|blob:)/.test(this.src)) {
       img.src = this.src;
     } else {
       Promise.resolve(resolveMedia(this.src)).then((url) => {
         if (url) img.src = url;
-        else { wrap.classList.add("cm-embed-missing"); wrap.textContent = "Imagen no encontrada: " + this.src; }
-      }).catch(() => { wrap.classList.add("cm-embed-missing"); wrap.textContent = "Imagen no encontrada: " + this.src; });
+        else missing();
+      }).catch(missing);
     }
     return wrap;
   }
   ignoreEvent() { return false; }
 }
-const IMG_RE = /!\[\[([^\]|\n]+?\.(?:png|jpe?g|gif|webp|bmp|svg|avif))(?:\|(\d+))?\]\]/gi;
+const IMG_RE = /!\[\[([^\]|\n]+?\.(?:png|jpe?g|gif|webp|bmp|svg|avif))(?:\|(\d+)(?:x\d+)?)?\]\]/gi;
 const AUDIO_RE = /!\[\[([^\]|\n]+?\.(?:webm|mp3|m4a|wav|ogg|oga|flac))(?:\|[^\]\n]*)?\]\]/gi;
 
 // ![[voice note.webm]] -> audio player
@@ -270,7 +275,11 @@ function build(view) {
           const url = node.node.getChild("URL");
           if (url) codeRanges.push([url.from, url.to]);
           if (!isActive(node.from, node.to) && url) {
-            decos.push(Decoration.replace({ widget: new ImageWidget(state.sliceDoc(url.from, url.to), null) }).range(node.from, node.to));
+            // ![alt|300](path) sets the width like Obsidian; <path with spaces> is allowed.
+            const alt = /^!\[([^\]\n]*)\]/.exec(state.sliceDoc(node.from, url.from));
+            const wm = alt && /\|\s*(\d+)(?:x\d+)?\s*$/.exec(alt[1]);
+            const src = state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, "$1");
+            decos.push(Decoration.replace({ widget: new ImageWidget(src, wm ? +wm[1] : null) }).range(node.from, node.to));
           }
           return false;
         }

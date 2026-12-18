@@ -31,12 +31,16 @@ pub enum EdCmd {
     RegisterMedia(String, String),
     /// Replace the whole document and report the change.
     ReplaceAll(String),
+    /// Replace the whole document as a normal edit (undoable with Ctrl+Z).
+    ReplaceDoc(String),
     ReplaceSelection(String),
     /// Append a block at the end of the document.
     AppendEnd(String),
     ToggleTask,
-    /// Rename `![[from]]` to `![[to]]`.
-    RenameMedia(String, String),
+    /// Insert the embed `text` (its file `name` rendered from `url`) on its own line.
+    AddEmbed(String, String, String),
+    /// Replace the first occurrence of a text (undoable edit).
+    ReplaceText(String, String),
     /// Note paths for `[[` completion.
     SetNotes(Vec<String>),
     SetPlaceholder(String),
@@ -65,6 +69,8 @@ struct JsMsg {
     text: String,
     #[serde(default)]
     msg: String,
+    #[serde(default)]
+    orig: String,
 }
 
 /// The editor coroutine (started once by the root component).
@@ -96,10 +102,12 @@ pub async fn run(mut rx: UnboundedReceiver<EdCmd>) {
                     EdCmd::AddMedia(name, url) => json!({"op": "media", "name": name, "url": url}),
                     EdCmd::RegisterMedia(name, url) => json!({"op": "register", "name": name, "url": url}),
                     EdCmd::ReplaceAll(text) => json!({"op": "replaceAll", "text": text}),
+                    EdCmd::ReplaceDoc(text) => json!({"op": "replaceDoc", "text": text}),
                     EdCmd::ReplaceSelection(text) => json!({"op": "replaceSel", "text": text}),
                     EdCmd::AppendEnd(text) => json!({"op": "appendEnd", "text": text}),
                     EdCmd::ToggleTask => json!({"op": "task"}),
-                    EdCmd::RenameMedia(from, to) => json!({"op": "renameMedia", "from": from, "to": to}),
+                    EdCmd::AddEmbed(name, url, text) => json!({"op": "media", "name": name, "url": url, "text": text}),
+                    EdCmd::ReplaceText(from, to) => json!({"op": "replaceText", "from": from, "to": to}),
                     EdCmd::SetNotes(list) => json!({"op": "notes", "list": list}),
                     EdCmd::SetPlaceholder(text) => json!({"op": "placeholder", "text": text}),
                     EdCmd::Get(tx) => {
@@ -135,7 +143,7 @@ pub async fn run(mut rx: UnboundedReceiver<EdCmd>) {
                         actions::on_editor_ready(state);
                     }
                     "change" => actions::on_doc_change(state, m.value),
-                    "paste" => actions::on_paste(state, m.name, m.data),
+                    "paste" => actions::on_paste(state, m.name, m.orig, m.data),
                     "link" => actions::on_link(state, &m.kind, &m.target),
                     "reply" => {
                         if let Some(tx) = pending.remove(&m.id) {

@@ -3,6 +3,7 @@
 pub mod app;
 pub mod clone_sheet;
 pub mod editor_pane;
+pub mod history_sheet;
 pub mod list;
 pub mod settings;
 pub mod sidebar;

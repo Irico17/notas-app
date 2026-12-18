@@ -10,7 +10,9 @@
 
 #![warn(missing_docs)]
 
+pub mod attach;
 pub mod compose;
+pub mod diff;
 pub mod links;
 pub mod meta;
 pub mod model;
@@ -25,9 +27,14 @@ pub mod fs;
 #[cfg(feature = "fs")]
 pub mod obsidian;
 
+pub use attach::{
+    embed_link, encode_link_path, join_within, link_style_from_obsidian, pasted_image_name,
+    percent_decode, resolve_link, LinkFormat, LinkStyle,
+};
 pub use compose::{
     append_block, append_separator, apply_append, normalize_tags, plan_capture, render_template,
 };
+pub use diff::{line_diff, DiffKind, DiffLine};
 pub use links::{rename_wikilinks, LinkRename};
 pub use meta::{clean_inline, note_meta, parse_frontmatter, split_frontmatter, Frontmatter};
 pub use model::{
@@ -49,7 +56,10 @@ pub use settings::{
 pub use vault::{daily_template_from_obsidian, layout_from_obsidian, parse_obsidian_vaults};
 
 #[cfg(feature = "fs")]
-pub use fs::{atomic_write, config_dir, default_notes_dir, detect_vaults, Error, Result, Vault};
+pub use fs::{
+    atomic_write, config_dir, default_notes_dir, detect_vaults, Error, Result, Vault,
+    MAX_ATTACHMENT_BYTES,
+};
 #[cfg(feature = "fs")]
 pub use obsidian::{
     ensure_obsidian_folder, obsidian_config_path, obsidian_path_uri, obsidian_vault_id,

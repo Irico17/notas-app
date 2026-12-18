@@ -71,6 +71,8 @@ pub fn config_dir() -> PathBuf;
 - Note helpers (v0.2, pure, lossless on CRLF/BOM): `split_front_block(content) -> (&str front_block, &str body)` / `join_front_block(front, body)`, `set_frontmatter_tags(content, &[String]) -> String` (keeps other properties; empty list removes the key, and an emptied frontmatter), `frontmatter_tags`, `frontmatter_created -> Option<NaiveDateTime>`, `block_times(body) -> Vec<(line0, "HH:mm")>` (`## HH:mm` / `## YYYY-MM-DD HH:mm` headings outside code).
 - `Vault::scan_stamp(skip: Option<&str>) -> u64`: fingerprint of the `.md` files (path, size, mtime) to notice external changes.
 - Settings (v0.2): desktop preferences live in `Settings` too — `after_save: AfterSave` (`"stay" | "hide"`), `inbox_file`, `new_note_folder`, `side_collapsed`, `voice.keep_audio`, `voice.bridge_enabled` (default `true`), `check_updates` (default `true`), `last_update_check_ms`, `skipped_update` (desktop update notice, see `apps/desktop/src/update.rs`). Every settings object keeps unknown keys in `extra` (`#[serde(flatten)]`) and writes them back. `Settings::load_from` migrates a sibling `desktop.json` (v0.1) once, for keys `settings.json` lacks, then renames it to `desktop.json.migrated`.
+- Attachments (v0.3, `attach.rs`, pure): `pasted_image_name(lang, at, ext)` → `Pegado YYYYMMDDHHmmss.png` / `Pasted image …`; `LinkStyle { markdown, format: LinkFormat::{Shortest, Relative, Absolute} }` from `link_style_from_obsidian(app_json)` (`useMarkdownLinks`, `newLinkFormat`); `embed_link(style, note_rel, att_rel, name_unique)`; `resolve_link(files, link, note_rel)` (Obsidian order: relative to the note, vault path, path suffix with the note's folder first, else shortest path; never outside the vault); `join_within`, `percent_decode`, `encode_link_path`. `Vault.links: LinkStyle`; without `attachmentFolderPath` an existing `Adjuntos/` (or `Attachments/`) folder is used. `Vault::save_attachment_link(note_rel, name, bytes) -> (rel, embed)`, `Vault::embed_path(note_rel, link) -> Option<PathBuf>` (regular files inside the vault only, symlinks out refused), `MAX_ATTACHMENT_BYTES` (64 MiB served to the editor).
+- Diff (v0.3, `diff.rs`): `line_diff(old, new) -> Vec<DiffLine { kind: DiffKind::{Same, Added, Removed}, text }>` (CRLF = LF; LCS, falls back to replace-all past 4M cells).
 - Extra: `format_moment_lang`, `daily_note_path_lang`, `moment_matches`, `normalize_rel`, `normalize_tags`, `append_block`, `render_template`, `daily_template_from_obsidian`, `split_frontmatter`/`parse_frontmatter`, `clean_inline`, `fold`, `Lang::from_locale`, `VaultLayout::for_lang`, `Vault::{resolve, note_paths, attachments_dir, is_obsidian}`, `atomic_write`, `Error`/`Result`.
 
 ## notas-voice (desktop)
@@ -147,6 +149,11 @@ pub enum ErrorKind { GitMissing, GhMissing, NotFolder, NotRepo, Nested(PathBuf),
 // valid_repo_name(name), ensure_gitignore(folder), repo_below(folder), same_path, path_within, is_busy(folder), GITIGNORE
 ```
 
+- History (read-only, never rewrites history): `repo_root(path) -> Option<PathBuf>`;
+  `file_history(folder, rel) -> Result<Vec<Commit { id, short, author, time_ms, summary, path }>>`
+  (`git log --follow`, `rel` relative to `folder`, newest first, at most `HISTORY_LIMIT` = 300,
+  empty when never committed; `Commit::path` is root-relative, the name at that commit);
+  `file_at(folder, rev, path) -> Result<String>` (`git cat-file blob rev:path`, `rev` must be hex).
 - One operation per folder at a time (`ErrorKind::Busy`). A folder must be the repository root:
   inside another repo → `Nested(root)`, containing one → `NestedBelow(path)`.
 - Sync = `add -A` → commit (if changes) → `fetch` → merge `origin/<branch>` → `push` (retries on a
