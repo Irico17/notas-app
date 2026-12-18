@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="habitual" data-appearance="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notas - preview</title>
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="app.css">
+<style>
+  /* preview-only chrome */
+  .pv-bar { height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: var(--bg-elev); border-bottom: 1px solid var(--border-strong); color: var(--fg); overflow-x: auto; white-space: nowrap; }
+  .pv-bar b { margin-right: 6px; }
+  .pv-bar .sep { width: 1px; height: 18px; background: var(--border-strong); margin: 0 6px; }
+  .pv-bar button { padding: 4px 10px; border-radius: var(--radius-md); border: 1px solid var(--border-strong); font-size: 12.5px; }
+  .pv-bar button.on { background: var(--accent); color: var(--fg-on-accent); border-color: transparent; }
+  .app { height: calc(100vh - 40px); }
+  .pv-pop { position: absolute; top: 46px; right: 56px; }
+  .pv-stage { position: absolute; inset: 0; z-index: 12; background: var(--bg-editor); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 20px; }
+  .pv-stage.on { display: flex; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+ <symbol id="inbox" viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z"/></symbol>
+ <symbol id="cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></symbol>
+ <symbol id="pin" viewBox="0 0 24 24"><path d="M15 4l5 5-3 1-3 3 .5 4.5L13 19l-3.5-3.5L5 20l-1-1 4.5-4.5L5 11l1.5-1.5L11 10l3-3z"/></symbol>
+ <symbol id="notes" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></symbol>
+ <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+ <symbol id="edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+ <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+ <symbol id="check" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></symbol>
+ <symbol id="photo" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/></symbol>
+ <symbol id="spark" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+ <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+ <symbol id="ok" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></symbol>
+ <symbol id="share" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+ <symbol id="sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+ <symbol id="download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+ <symbol id="trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+</svg>
+
+<div class="pv-bar" id="bar">
+  <b>Notas preview</b>
+  <span id="themes"></span><span class="sep"></span><span id="apps"></span><span class="sep"></span>
+  <button data-f="pop">popover</button><button data-f="sheet">ajustes</button><button data-f="dict">dictado</button>
+  <button data-f="toast">toast</button><button data-f="model">modelo</button><button data-f="empty">vacío</button>
+</div>
+
+<div class="app" id="app" data-pane="editor">
+  <div class="scrim" onclick="app.classList.remove('is-side-open')"></div>
+
+  <aside class="side">
+    <div class="side-title">Bóvedas</div>
+    <button class="side-item is-active"><span class="vault-dot"><svg class="icon"><use href="#folder"/></svg></span>Ciberseguridad<span class="side-count">128</span></button>
+    <button class="side-item"><span class="vault-dot"><svg class="icon"><use href="#folder"/></svg></span>IBM<span class="side-count">41</span></button>
+    <div class="side-title">Vistas</div>
+    <button class="side-item"><svg class="icon"><use href="#notes"/></svg>Todas<span class="side-count">169</span></button>
+    <button class="side-item"><svg class="icon"><use href="#inbox"/></svg>Bandeja<span class="side-count">7</span></button>
+    <button class="side-item"><svg class="icon"><use href="#cal"/></svg>Diario</button>
+    <button class="side-item"><svg class="icon"><use href="#pin"/></svg>Fijadas<span class="side-count">3</span></button>
+    <div class="side-spacer"></div>
+    <button class="side-item" data-f="sheet"><svg class="icon"><use href="#gear"/></svg>Configuración</button>
+  </aside>
+
+  <section class="list">
+    <div class="list-head"><h1 class="list-title">Notas</h1><button class="icon-btn" aria-label="Nueva nota"><svg class="icon"><use href="#edit"/></svg></button></div>
+    <label class="search"><svg class="icon"><use href="#search"/></svg><input class="search-input" placeholder="Buscar en Ciberseguridad"></label>
+    <div class="list-scroll">
+      <div class="group-title">Hoy</div>
+      <button onclick="app.dataset.pane='editor'" class="list-item is-active"><span class="list-item-time">15:40</span><span class="list-item-body"><span class="list-item-title"><span>Enumeración SMB</span></span><span class="list-item-preview" style="display:block"><b class="list-item-when">15:40</b>Listar shares y probar null session en el DC</span></span></button>
+      <button onclick="app.dataset.pane='editor'" class="list-item"><span class="list-item-time">11:02</span><span class="list-item-body"><span class="list-item-title"><svg class="icon pin-mark"><use href="#pin"/></svg><span>Reunión de equipo</span></span><span class="list-item-preview" style="display:block"><b class="list-item-when">11:02</b>Nota de voz · revisar alcance del pentest</span></span></button>
+      <button onclick="app.dataset.pane='editor'" class="list-item"><span class="list-item-time">09:10</span><span class="list-item-body"><span class="list-item-title"><span>Flags útiles de nmap</span></span><span class="list-item-preview" style="display:block"><b class="list-item-when">09:10</b>-sC -sV -p- --min-rate 5000 -oA</span></span></button>
+      <div class="group-title">Ayer</div>
+      <button onclick="app.dataset.pane='editor'" class="list-item"><span class="list-item-time">18:20</span><span class="list-item-body"><span class="list-item-title"><span>Idea para el dashboard</span></span><span class="list-item-preview" style="display:block"><b class="list-item-when">Ayer</b>Métricas por sprint y alertas de SLA</span></span></button>
+      <button onclick="app.dataset.pane='editor'" class="list-item"><span class="list-item-time">16:05</span><span class="list-item-body"><span class="list-item-title"><span>Kerberoasting</span></span><span class="list-item-preview" style="display:block"><b class="list-item-when">Ayer</b>GetUserSPNs.py y hashcat -m 13100</span></span></button>
+      <button onclick="app.dataset.pane='editor'" class="list-item"><span class="list-item-time">10:31</span><span class="list-item-body"><span class="list-item-title"><span>Checklist de reporte</span></span><span class="list-item-preview" style="display:block"><b class="list-item-when">Ayer</b>Alcance, hallazgos, evidencias y anexos</span></span></button>
+    </div>
+  </section>
+
+  <main class="editor">
+    <div class="editor-top">
+      <button class="icon-btn" aria-label="Barra lateral" onclick="app.classList.toggle('is-side-collapsed');app.classList.toggle('is-side-open')"><svg class="icon"><use href="#sidebar"/></svg></button>
+      <button class="icon-btn pane-back" aria-label="Volver a la lista" onclick="app.dataset.pane='list'"><svg class="icon"><use href="#notes"/></svg></button>
+      <span class="editor-top-spacer"></span>
+      <button class="dest" data-f="pop"><svg class="icon"><use href="#notes"/></svg><span>Nota nueva</span><svg class="icon icon-sm"><use href="#down"/></svg></button>
+      <button class="icon-btn" aria-label="Compartir"><svg class="icon"><use href="#share"/></svg></button>
+    </div>
+
+    <div class="page">
+      <div class="page-main">
+        <div class="card-head"><span>Ciberseguridad › 00-Inbox</span><span>16·12·2026 — 15:40</span></div>
+        <div class="page-when">miércoles, 16 de diciembre de 2026, 15:40</div>
+        <div class="page-row">
+          <div class="page-margin" aria-hidden="true"><div class="m"></div><div class="m"></div><div class="m"></div><div class="m">15:40</div><div class="m"></div><div class="m">15:41</div><div class="m"></div><div class="m"></div><div class="m">15:42</div><div class="m"></div><div class="m"></div><div class="m"></div><div class="m">15:47</div><div class="m"></div></div>
+          <div id="editor-host" style="flex:1;min-width:0"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dictation-pill is-hidden" id="pill">
+      <span class="dictation-mic"><svg class="icon"><use href="#mic"/></svg></span>
+      <span class="dictation-label">Escuchando</span><span class="dictation-time" id="dtime">0:12</span>
+      <span class="meter"><span class="meter-fill" id="meter" style="--level:.55"></span></span>
+      <button class="dictation-stop" data-f="dict">Detener</button>
+    </div>
+
+    <div class="toolbar">
+      <button class="tool" id="dictBtn" data-f="dict"><svg class="icon"><use href="#mic"/></svg><span id="dictLabel">Dictar</span></button>
+      <button class="tool"><svg class="icon"><use href="#check"/></svg><span>Lista</span></button>
+      <button class="tool"><svg class="icon"><use href="#photo"/></svg><span>Imagen</span></button>
+      <button class="tool"><svg class="icon"><use href="#spark"/></svg><span>IA</span></button>
+      <span class="saved"><svg class="icon icon-sm"><use href="#ok"/></svg>Guardado</span>
+    </div>
+
+    <div class="pop pv-pop is-hidden" id="pop" role="menu">
+      <div class="pop-title">Guardar en</div>
+      <button class="pop-item is-active"><svg class="icon"><use href="#notes"/></svg>Nota nueva<span class="kbd">Ctrl+N</span></button>
+      <button class="pop-item"><svg class="icon"><use href="#cal"/></svg>Diario</button>
+      <button class="pop-item"><svg class="icon"><use href="#inbox"/></svg>Bandeja</button>
+      <button class="pop-item"><svg class="icon"><use href="#edit"/></svg>Añadir a…</button>
+      <div class="pop-sep"></div>
+      <button class="pop-item is-danger"><svg class="icon"><use href="#trash"/></svg>Eliminar nota</button>
+    </div>
+
+    <div class="pv-stage" id="stageModel">
+      <div class="model-card">
+        <div class="model-title">Modelo de voz local</div>
+        <div class="model-sub">Parakeet TDT 0.6B v3 · ~670 MB. Se descarga una sola vez; el dictado funciona sin internet.</div>
+        <div class="progress"><div class="progress-bar" style="--p:42%"></div></div>
+        <div class="model-meta"><span>281 MB de 670 MB</span><span>42%</span><button class="btn btn-ghost">Cancelar</button></div>
+      </div>
+    </div>
+    <div class="pv-stage" id="stageEmpty">
+      <div class="empty"><svg class="icon empty-icon"><use href="#notes"/></svg><div class="empty-title">Sin nota abierta</div><div class="empty-sub">Elige una nota de la lista o empieza una nueva con Ctrl+N.</div><button class="btn btn-primary" style="margin-top:12px"><svg class="icon"><use href="#edit"/></svg>Nueva nota</button></div>
+    </div>
+  </main>
+</div>
+
+<div class="sheet-backdrop is-hidden" id="sheet">
+  <div class="sheet" role="dialog" aria-label="Configuración">
+    <div class="sheet-head"><h2 class="sheet-title">Configuración</h2><button class="icon-btn" data-f="sheet" aria-label="Cerrar"><svg class="icon"><use href="#close"/></svg></button></div>
+    <div class="sheet-body">
+      <nav class="sheet-nav">
+        <button class="sheet-nav-item is-active">Apariencia</button><button class="sheet-nav-item">Bóveda</button><button class="sheet-nav-item">Dictado</button><button class="sheet-nav-item">IA</button><button class="sheet-nav-item">Atajos</button>
+      </nav>
+      <div class="sheet-panel">
+        <div class="sheet-section">Tema</div>
+        <div class="theme-grid" id="themeGrid"></div>
+        <div class="field"><div class="field-text"><div class="field-label">Apariencia</div><div class="field-hint">Claro, oscuro o el del sistema.</div></div>
+          <div class="field-control"><div class="segmented" id="appSeg"><button class="seg-btn">Sistema</button><button class="seg-btn" data-a="light">Claro</button><button class="seg-btn" data-a="dark">Oscuro</button></div></div></div>
+        <div class="field"><div class="field-text"><div class="field-label">Idioma</div><div class="field-hint">Interfaz de la aplicación.</div></div><div class="field-control"><select class="select"><option>Español</option><option>English</option></select></div></div>
+        <div class="field"><div class="field-text"><div class="field-label">Guardar automáticamente</div><div class="field-hint">Cada 900 ms después de escribir.</div></div><div class="field-control"><input type="checkbox" class="switch" checked aria-label="Guardar automáticamente"></div></div>
+        <div class="field"><div class="field-text"><div class="field-label">Carpeta de la bóveda</div></div><div class="field-control"><input class="input" value="Documents/Notas"><button class="btn">Elegir</button></div></div>
+        <div class="field"><div class="field-text"><div class="field-label">Acciones de IA</div><div class="field-hint">Claude Code o API.</div></div><div class="field-control"><button class="btn btn-primary">Probar conexión</button><button class="btn btn-danger">Borrar clave</button></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-stack">
+  <div class="toast is-success is-hidden" id="toast"><svg class="icon"><use href="#ok"/></svg><span>Nota guardada en Bandeja</span><button class="toast-action">Deshacer</button></div>
+</div>
+
+<script src="editor.js"></script>
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement, app = $("#app");
+const THEMES = [["habitual", "Lo habitual"], ["ficha", "Ficha"], ["bitacora", "Bitácora"]];
+const state = { theme: "habitual", appearance: "light", flags: new Set() };
+
+$("#themes").innerHTML = THEMES.map(([k, n]) => `<button data-t="${k}">${n}</button>`).join(" ");
+$("#apps").innerHTML = `<button data-a="light">Claro</button> <button data-a="dark">Oscuro</button>`;
+$("#themeGrid").innerHTML = THEMES.map(([k, n]) => `<button class="theme-card" data-t="${k}" data-swatch="${k}"><span class="theme-swatch"><span class="sw-side"></span><span class="sw-list"></span><span class="sw-page"></span></span><span class="theme-name">${n}</span></button>`).join("");
+
+function apply() {
+  root.dataset.theme = state.theme; root.dataset.appearance = state.appearance;
+  $$(".pv-bar [data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === state.theme));
+  $$("#themeGrid [data-t]").forEach((b) => b.classList.toggle("is-active", b.dataset.t === state.theme));
+  $$("#apps [data-a]").forEach((b) => b.classList.toggle("on", b.dataset.a === state.appearance));
+  $$("#appSeg [data-a]").forEach((b) => b.classList.toggle("is-active", b.dataset.a === state.appearance));
+  history.replaceState(null, "", "#" + state.theme + "-" + state.appearance + [...state.flags].map((f) => "," + f).join(""));
+}
+function flag(f, on) {
+  on = on ?? !state.flags.has(f);
+  on ? state.flags.add(f) : state.flags.delete(f);
+  $$(`.pv-bar [data-f="${f}"]`).forEach((b) => b.classList.toggle("on", on));
+  if (f === "pop") $("#pop").classList.toggle("is-hidden", !on);
+  if (f === "sheet") $("#sheet").classList.toggle("is-hidden", !on);
+  if (f === "toast") $("#toast").classList.toggle("is-hidden", !on);
+  if (f === "model") $("#stageModel").classList.toggle("on", on);
+  if (f === "empty") $("#stageEmpty").classList.toggle("on", on);
+  if (f === "dict") {
+    $("#pill").classList.toggle("is-hidden", !on);
+    $("#dictBtn").classList.toggle("is-recording", on);
+    $("#dictLabel").textContent = on ? "Escuchando 0:12" : "Dictar";
+    NotasEditor.ghost("editor-host", on ? "Groups.xml de las políticas…" : "");
+  }
+  apply();
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-t]"), a = e.target.closest("[data-a]"), f = e.target.closest("[data-f]");
+  if (t) { state.theme = t.dataset.t; apply(); }
+  else if (a) { state.appearance = a.dataset.a; apply(); }
+  else if (f) flag(f.dataset.f);
+});
+
+// ---- editor ----
+const svg = (c, l) => "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="96"><rect width="300" height="96" fill="#0d1117"/><text x="12" y="82" font-family="monospace" font-size="12" fill="#7ee787">${l}</text></svg>`);
+NotasEditor.resolveMedia = (name) => /\.(png|jpg)$/.test(name) ? svg(0, "$ nmap -sC -sV 10.10.10.161") : null;
+const DOC = `# Enumeración SMB
+
+#htb #smb #active-directory
+
+Objetivo: el DC de la máquina **Forest**. Primero ver qué shares expone y si acepta *sesión nula*. Más ideas en [[Kerberoasting]] y en [la guía](https://example.com).
+
+- [x] Listar shares
+- [ ] Probar null session
+- [ ] Revisar SYSVOL por scripts con credenciales
+
+y anotar las credenciales que salgan en el 
+
+\`\`\`bash
+smbclient -L //10.10.10.161 -N
+crackmapexec smb 10.10.10.161 -u '' -p '' --shares  # sin credenciales
+\`\`\`
+
+> [!tip] Recuerda
+> Probar también \`rpcclient -U "" -N\`.
+
+![[captura.png]]
+`;
+NotasEditor.mount("editor-host", { value: DOC, lang: "es" });
+const initial = location.hash.slice(1).split(",");
+NotasEditor.set("editor-host", DOC);
+NotasEditor.setCursor("editor-host", DOC.indexOf("en el \n") + 6);
+apply();
+initial.forEach((p) => {
+  const m = /^(habitual|ficha|bitacora)-(light|dark)$/.exec(p);
+  if (m) { state.theme = m[1]; state.appearance = m[2]; apply(); } else if (p) flag(p, true);
+});
+</script>
+</body>
+</html>

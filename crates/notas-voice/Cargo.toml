@@ -1,0 +1,22 @@
+[package]
+name = "notas-voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Local, offline live speech-to-text for Notas (Silero VAD + Parakeet TDT via ONNX Runtime)"
+
+[dependencies]
+anyhow = { workspace = true }
+log = { workspace = true }
+# ONNX Runtime is loaded at runtime (no C/C++ build). `api-31` = ONNX Runtime 1.31.x.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"] }
+cpal = "0.18"
+hound = "3.5"
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+sha2 = "0.11"
+dirs = "7"
+flate2 = "1"
+tar = "0.4"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

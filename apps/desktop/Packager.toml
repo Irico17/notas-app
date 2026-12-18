@@ -1,0 +1,55 @@
+# cargo-packager configuration for Notas.
+# Run from apps/desktop after `cargo build --release -p notas`:
+#   cargo packager --release --formats nsis   (Windows)
+#   cargo packager --release --formats dmg    (macOS)
+#
+# Icons under assets/icons/ are produced by the desktop step (not committed by this scaffolding).
+# The onnxruntime shared library is copied into `ort-lib/` by the release workflow
+# (and can be placed there by hand for local packaging).
+
+name = "notas"
+product-name = "Notas"
+identifier = "app.notas.desktop"
+version = "0.1.0"
+description = "Notas rápidas con dictado local en vivo e integración con Obsidian"
+authors = ["Cristhofer Alegre"]
+license-file = "../../LICENSE-MIT"
+homepage = "https://github.com/Irico17/notas-app"
+category = "Productivity"
+copyright = "Copyright (c) 2026 Cristhofer Alegre"
+
+# Workspace target dir (the binary is `notas`, built from apps/desktop).
+out-dir = "../../target/packager"
+binaries-dir = "../../target/release"
+binaries = [{ path = "notas", main = true }]
+
+icons = [
+  "assets/icons/32x32.png",
+  "assets/icons/128x128.png",
+  "assets/icons/icon.ico",
+  "assets/icons/icon.icns",
+]
+
+# NSIS installs every resource under $INSTDIR, the folder of notas.exe; `target = "."`
+# means "next to notas.exe" (cargo-packager joins the target with the matched file name),
+# which is where notas-voice looks for onnxruntime.dll first (exe dir → models dir).
+# `ort-lib/` holds the native libraries that must sit next to the exe:
+#   - onnxruntime.dll / libonnxruntime.dylib (always; put there by the release workflow);
+#   - WebView2Loader.dll only for *-pc-windows-gnu builds. The MSVC build (CI target
+#     x86_64-pc-windows-msvc) links WebView2LoaderStatic.lib, so it needs no DLL.
+# Only files go in ort-lib/ (a sub-folder matched by the glob would break `File`).
+# The UI assets are embedded in the binary; nothing else needs to be shipped.
+resources = [
+  { src = "ort-lib/*", target = "." },
+]
+
+[nsis]
+# Per-user install: no administrator rights needed.
+install-mode = "currentUser"
+display-language-selector = true
+languages = ["Spanish", "English"]
+
+[dmg]
+window-size = { width = 660, height = 400 }
+app-position = { x = 180, y = 170 }
+application-folder-position = { x = 480, y = 170 }

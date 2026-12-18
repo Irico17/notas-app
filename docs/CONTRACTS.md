@@ -1,0 +1,122 @@
+# Contracts between crates (v0.1)
+
+Each crate may add more, but **it must not change** these names or signatures without updating this file.
+
+## notas-core (shared; `#![no_std]` is not required, but WITHOUT IO unless `feature = "fs"`)
+
+```rust
+// model
+pub enum Destination { NewNote, Daily, Inbox, Append { path: String } }   // serde: "new" | "daily" | "inbox" | {"append": "..."}
+pub struct Capture { pub title: Option<String>, pub body: String, pub tags: Vec<String>, pub at: chrono::NaiveDateTime }
+pub struct VaultLayout {             // where each thing goes inside the vault (relative paths, with `/`)
+    pub notes_folder: String,        // "" = root
+    pub inbox_file: String,          // "Bandeja.md"
+    pub daily_folder: String,        // from .obsidian/daily-notes.json
+    pub daily_format: String,        // moment format, default "YYYY-MM-DD"
+    pub attachments_folder: String,  // from .obsidian/app.json (attachmentFolderPath)
+}
+pub enum WriteMode { Create, Append }
+pub struct WritePlan { pub path: String, pub mode: WriteMode, pub content: String }
+pub struct NoteMeta { pub path: String, pub title: String, pub preview: String, pub modified_ms: i64,
+                      pub tags: Vec<String>, pub has_audio: bool, pub has_image: bool,
+                      pub tasks_open: u32, pub tasks_done: u32, pub pinned: bool }
+pub enum View { All, Inbox, Daily, Pinned }
+pub enum Lang { Es, En }
+
+// pure functions (also exported to WASM)
+pub fn plan_capture(layout: &VaultLayout, dest: &Destination, cap: &Capture, lang: Lang, exists: &dyn Fn(&str) -> bool) -> WritePlan;
+pub fn daily_note_path(layout: &VaultLayout, date: chrono::NaiveDate) -> String;
+pub fn format_moment(fmt: &str, dt: chrono::NaiveDateTime) -> String;      // YYYY YY MM M DD D HH H mm ss dddd ddd MMMM MMM, [literal]
+pub fn sanitize_filename(s: &str) -> String;
+pub fn note_meta(path: &str, content: &str, modified_ms: i64) -> NoteMeta;
+pub fn search(notes: &[NoteMeta], bodies: &dyn Fn(&str) -> Option<String>, query: &str) -> Vec<usize>; // indices ordered by relevance
+pub fn layout_from_obsidian(daily_notes_json: Option<&str>, app_json: Option<&str>, lang: Lang) -> VaultLayout;
+pub fn parse_obsidian_vaults(obsidian_json: &str) -> Vec<VaultInfo>;    // VaultInfo { path, name, open }
+
+// feature "fs"
+pub struct Vault { pub root: PathBuf, pub layout: VaultLayout, pub lang: Lang }
+impl Vault {
+    pub fn open(root: impl Into<PathBuf>, lang: Lang) -> Result<Vault>;          // reads .obsidian/*.json if present
+    pub fn save(&self, dest: &Destination, cap: &Capture) -> Result<String>;    // returns the written relative path
+    pub fn list(&self, view: View, query: &str, pins: &[String]) -> Result<Vec<NoteMeta>>;   // newest first, pins first
+    pub fn read(&self, rel: &str) -> Result<String>;
+    pub fn write(&self, rel: &str, content: &str) -> Result<()>;                // atomic (tmp + rename)
+    pub fn trash(&self, rel: &str) -> Result<String>;                           // to .trash/ in the vault (like Obsidian); returns the path inside .trash/
+    pub fn restore(&self, trash_rel: &str, original_rel: &str) -> Result<String>; // back from .trash/ (free name if taken); returns the restored path
+    pub fn rename(&self, from: &str, to: &str) -> Result<String>;               // sanitized, ` 2` if taken, case-only in place; rewrites [[links]] vault-wide
+    pub fn save_attachment(&self, note_rel: &str, name: &str, bytes: &[u8]) -> Result<String>; // dedupe by hash; returns the name for ![[...]]
+    pub fn attachment_path(&self, name: &str) -> Option<PathBuf>;
+}
+pub fn detect_vaults() -> Vec<VaultInfo>;          // %APPDATA%/obsidian/obsidian.json, ~/Library/Application Support/obsidian/obsidian.json
+pub fn default_notes_dir() -> PathBuf;             // Documents/Notas (when there is no Obsidian)
+pub struct Settings { ... serde, Default }         // see settings.rs; load/save in config_dir()/notas/settings.json
+pub fn config_dir() -> PathBuf;
+```
+
+### notas-core: clarifications and additions (implemented)
+
+- `format_moment` / `daily_note_path` use **English** names (moment's default locale). `plan_capture` uses `lang` through `format_moment_lang` / `daily_note_path_lang`.
+- `VaultInfo { path, name, open, ts }` (`ts` added). `Vault` has an extra `pub daily_template: Option<String>` field.
+- `config_dir()` returns `<OS config>/notas`. Settings live in `config_dir()/settings.json` (`Settings::path/load/save/load_from/save_to`). The settings enums are `UiLang`, `Theme`, `Appearance` and `AiProvider`, and the structs are `VoiceSettings`, `AiSettings` and `WindowSettings`.
+- `WriteMode::Append`: `content` is only the block. The writer must put `append_separator(existing)` in front of it, or use `apply_append(existing, block)`.
+- Inbox: `Vault::open` uses an existing `Bandeja.md` / `Inbox.md` (root, then the notes folder) whatever the UI language, then a legacy Captura inbox; the language default only when none exists. `Vault::apply_overrides(inbox_file, new_note_folder)` applies the user's overrides (empty = keep).
+- Links (v0.2): `Vault::rename` rewrites only exact `[[Name]]`, `[[Name|alias]]`, `[[Name#h]]`, `[[folder/Name]]` (± `.md`, case-insensitive, embeds too), skipping code; bare names only when unambiguous. Pure helper: `rename_wikilinks(content, &LinkRename { old_rel, new_rel, old_bare_unique, new_bare_unique }) -> Option<String>`. Each file is rewritten atomically, non-UTF-8 files are never touched.
+- Note helpers (v0.2, pure, lossless on CRLF/BOM): `split_front_block(content) -> (&str front_block, &str body)` / `join_front_block(front, body)`, `set_frontmatter_tags(content, &[String]) -> String` (keeps other properties; empty list removes the key, and an emptied frontmatter), `frontmatter_tags`, `frontmatter_created -> Option<NaiveDateTime>`, `block_times(body) -> Vec<(line0, "HH:mm")>` (`## HH:mm` / `## YYYY-MM-DD HH:mm` headings outside code).
+- `Vault::scan_stamp(skip: Option<&str>) -> u64`: fingerprint of the `.md` files (path, size, mtime) to notice external changes.
+- Settings (v0.2): desktop preferences live in `Settings` too — `after_save: AfterSave` (`"stay" | "hide"`), `inbox_file`, `new_note_folder`, `side_collapsed`, `voice.keep_audio`, `voice.bridge_enabled` (default `true`). Every settings object keeps unknown keys in `extra` (`#[serde(flatten)]`) and writes them back. `Settings::load_from` migrates a sibling `desktop.json` (v0.1) once, for keys `settings.json` lacks, then renames it to `desktop.json.migrated`.
+- Extra: `format_moment_lang`, `daily_note_path_lang`, `moment_matches`, `normalize_rel`, `normalize_tags`, `append_block`, `render_template`, `daily_template_from_obsidian`, `split_frontmatter`/`parse_frontmatter`, `clean_inline`, `fold`, `Lang::from_locale`, `VaultLayout::for_lang`, `Vault::{resolve, note_paths, attachments_dir, is_obsidian}`, `atomic_write`, `Error`/`Result`.
+
+## notas-voice (desktop)
+
+```rust
+pub enum VoiceEvent { Level(f32), SpeechStart, Partial(String), Final(String), Error(String), Stopped }
+pub struct ModelStatus { pub ready: bool, pub total_bytes: u64, pub present_bytes: u64 }
+pub fn models_dir() -> PathBuf;                                   // <data_dir>/notas/models
+pub fn model_status(dir: &Path) -> ModelStatus;
+pub fn download_models(dir: &Path, progress: &mut dyn FnMut(u64, u64), cancel: &AtomicBool) -> Result<()>;
+pub fn input_devices() -> Vec<String>;
+pub struct LiveOptions { pub device: Option<String>, pub keep_audio: bool }
+pub struct LiveSession;
+impl LiveSession {
+    pub fn start(dir: &Path, opts: LiveOptions, on_event: Box<dyn Fn(VoiceEvent) + Send + Sync>) -> Result<LiveSession>;
+    pub fn stop(self) -> Option<Vec<u8>>;   // WAV 16 kHz mono when keep_audio = true
+}
+// additions (notas-voice v0.1): Result = anyhow::Result
+pub fn ensure_runtime(dir: &Path) -> Result<PathBuf>;            // downloads ONNX Runtime 1.31.1 into dir if not found
+pub fn runtime_path(dir: &Path) -> Option<PathBuf>;               // exe dir → dir → ORT_DYLIB_PATH
+pub fn preload(dir: &Path) -> Result<()>;                         // load/cache Parakeet (blocking ~1-3 s)
+pub fn transcribe_wav(dir: &Path, wav_bytes: &[u8]) -> Result<String>;   // any WAV, blocking
+pub fn transcribe_samples(dir: &Path, samples_16k_mono: &[f32]) -> Result<String>;
+// Event semantics: every SpeechStart is followed by exactly one Final (possibly ""); Partial replaces
+// the previous partial; SpeechStart/Partial/Final come from one thread in order; Level ~20/s from
+// another; Stopped is the last event. Level = RMS mapped -60..0 dBFS → 0..1.
+```
+
+## notas-ai (desktop)
+
+```rust
+pub enum Provider { Off, ClaudeCode, Api { model: String } }    // the key lives in keyring, never in the JSON
+pub enum Action { Improve, Fix, Summarize, Tasks, Format, Translate(String), Continue, TitleTags, Ask(String) }
+pub fn run(provider: &Provider, action: &Action, text: &str, lang: &str) -> Result<String>;   // blocking
+pub fn test(provider: &Provider) -> Result<String>;
+pub fn claude_code_available() -> bool;
+pub fn set_api_key(key: &str) -> Result<()>; pub fn has_api_key() -> bool; pub fn delete_api_key() -> Result<()>;
+```
+
+## editor/ → `window.NotasEditor` (JS, used from Rust with `document::eval`)
+
+```js
+NotasEditor.mount(elementId, { value, placeholder, lang, readOnly })   // one instance per id
+NotasEditor.get(id) / set(id, value) / focus(id) / insert(id, text)
+NotasEditor.ghost(id, text)          // partial dictation in gray at the cursor; "" clears it
+NotasEditor.commit(id, text)         // inserts the final text where the ghost was
+NotasEditor.addMedia(id, name, url)  // inserts ![[name]] and renders it (url = data: or file)
+NotasEditor.onChange(id, cb)         // cb(value) on each change (the host debounces)
+NotasEditor.onPaste(id, cb)          // cb({name, dataUrl}) for pasted images
+NotasEditor.selection(id)            // selected text or ""
+NotasEditor.replaceSelection(id, text)
+NotasEditor.reload(id, value)        // like set, but keeps the cursor/scroll (file changed on disk)
+NotasEditor.lineTops(id, [lines])    // px top of each 1-based line, relative to the editor's top edge as shown now
+NotasEditor.onGeometry(id, cb)       // cb() when line positions may have moved (edit, scroll, resize, reload)
+NotasEditor.setMargin(id, hostId, [[line, label], ...])  // Bitácora time margin drawn in #hostId, follows scroll
+```

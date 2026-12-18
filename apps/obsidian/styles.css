@@ -1,0 +1,173 @@
+/* Notas — captura rápida. Only Obsidian CSS variables: it follows the active theme. */
+.notas-modal {
+  --notas-radius: var(--radius-m);
+  width: min(560px, 92vw);
+}
+
+.notas-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+}
+
+.notas-root input[type="text"],
+.notas-root textarea {
+  width: 100%;
+  font-family: var(--font-interface);
+}
+
+.notas-title {
+  font-size: var(--font-ui-large);
+  font-weight: var(--font-semibold);
+}
+
+.notas-body {
+  min-height: 7.5em;
+  max-height: 50vh;
+  resize: none;
+  overflow-y: auto;
+  line-height: var(--line-height-normal);
+  font-size: var(--font-ui-medium);
+}
+
+.notas-ghost {
+  min-height: 1.4em;
+  margin-top: calc(var(--size-4-2) * -1);
+  padding: 0 var(--size-4-1);
+  color: var(--text-faint);
+  font-style: italic;
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+}
+
+.notas-ghost.is-empty {
+  visibility: hidden;
+}
+
+.notas-tags {
+  font-size: var(--font-ui-small);
+}
+
+.notas-dest-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+
+.notas-seg {
+  display: flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--notas-radius);
+  background: var(--background-modifier-form-field);
+  border: 1px solid var(--background-modifier-border);
+}
+
+.notas-seg-btn {
+  flex: 1 1 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-muted);
+  border: 0;
+  height: var(--input-height);
+  font-size: var(--font-ui-small);
+}
+
+.notas-seg-btn:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.notas-seg-btn.is-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.notas-append {
+  cursor: pointer;
+  color: var(--text-accent);
+  font-size: var(--font-ui-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notas-append:hover {
+  color: var(--text-accent-hover);
+  text-decoration: underline;
+}
+
+.notas-append.is-hidden {
+  display: none;
+}
+
+.notas-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-3);
+}
+
+.notas-footer-left,
+.notas-footer-right {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.notas-hint {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.notas-mic {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.notas-mic-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.notas-mic.is-recording {
+  border-color: var(--text-error);
+}
+
+.notas-mic.is-recording .notas-mic-dot {
+  background: var(--text-error);
+  animation: notas-pulse 1.2s ease-in-out infinite;
+}
+
+.notas-meter {
+  width: 48px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--background-modifier-border);
+  overflow: hidden;
+}
+
+.notas-meter-fill {
+  width: 0;
+  height: 100%;
+  background: var(--interactive-accent);
+  transition: width 60ms linear;
+}
+
+@keyframes notas-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notas-mic.is-recording .notas-mic-dot {
+    animation: none;
+  }
+  .notas-meter-fill {
+    transition: none;
+  }
+}

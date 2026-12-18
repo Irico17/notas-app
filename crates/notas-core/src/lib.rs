@@ -1,0 +1,53 @@
+//! # notas-core
+//!
+//! Shared core of Notas, used by the desktop app and (compiled to wasm32) by the Obsidian
+//! plugin. Everything is pure — no IO, no threads — except the [`fs`] module behind the
+//! `fs` feature.
+//!
+//! Notes stay plain Markdown: [`plan_capture`] decides the file and the text (see
+//! [`compose`] for the exact formats), [`note_meta`] reads a note back for the list, and
+//! [`search`](search()) ranks notes for a query.
+
+#![warn(missing_docs)]
+
+pub mod compose;
+pub mod links;
+pub mod meta;
+pub mod model;
+pub mod note;
+pub mod paths;
+pub mod search;
+pub mod settings;
+pub mod vault;
+
+#[cfg(feature = "fs")]
+pub mod fs;
+
+pub use compose::{
+    append_block, append_separator, apply_append, normalize_tags, plan_capture, render_template,
+};
+pub use links::{rename_wikilinks, LinkRename};
+pub use meta::{clean_inline, note_meta, parse_frontmatter, split_frontmatter, Frontmatter};
+pub use model::{
+    Capture, Destination, Lang, NoteMeta, VaultInfo, VaultLayout, View, WriteMode, WritePlan,
+};
+pub use note::{
+    block_times, frontmatter_created, frontmatter_tags, join_front_block, set_frontmatter_tags,
+    split_front_block,
+};
+pub use paths::{
+    daily_note_path, daily_note_path_lang, format_moment, format_moment_lang, moment_matches,
+    normalize_rel, sanitize_filename,
+};
+pub use search::{fold, search};
+pub use settings::{
+    AfterSave, AiProvider, AiSettings, Appearance, Settings, Theme, UiLang, VoiceSettings,
+    WindowSettings,
+};
+pub use vault::{daily_template_from_obsidian, layout_from_obsidian, parse_obsidian_vaults};
+
+#[cfg(feature = "fs")]
+pub use fs::{atomic_write, config_dir, default_notes_dir, detect_vaults, Error, Result, Vault};
+
+/// Re-export so callers build [`Capture::at`] with the same chrono version.
+pub use chrono;

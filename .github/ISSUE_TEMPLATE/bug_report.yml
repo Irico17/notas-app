@@ -1,0 +1,34 @@
+name: Error / Bug report
+description: Algo no funciona como debería / Something is not working
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Qué pasó / What happened
+      description: Pasos para reproducir, resultado esperado y resultado real. / Steps to reproduce, expected and actual result.
+    validations: { required: true }
+  - type: dropdown
+    id: component
+    attributes:
+      label: Componente / Component
+      options: [App de escritorio / Desktop app, Dictado / Dictation, IA / AI, Plugin de Obsidian, Instalador / Installer, Otro / Other]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Notas / Notas version
+      placeholder: "0.1.0"
+    validations: { required: true }
+  - type: dropdown
+    id: os
+    attributes:
+      label: Sistema operativo / OS
+      options: [Windows 11, Windows 10, macOS (Apple Silicon), macOS (Intel), Otro / Other]
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Registros / Logs
+      description: No incluyas contenido de tus notas ni claves API. / Do not include note contents or API keys.
+      render: text

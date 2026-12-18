@@ -1,0 +1,100 @@
+//! WAV encode/decode helpers (16 kHz mono 16-bit PCM for recordings).
+
+use std::io::Cursor;
+
+use anyhow::{bail, Context, Result};
+
+use crate::resample::{downmix, resample_all};
+use crate::SAMPLE_RATE;
+
+/// Converts a float sample to 16-bit PCM with clipping.
+pub(crate) fn to_i16(x: f32) -> i16 {
+    (x.clamp(-1.0, 1.0) * 32767.0).round() as i16
+}
+
+/// Encodes 16 kHz mono 16-bit PCM samples as a WAV file.
+pub fn encode_wav_16k_mono(samples: &[i16]) -> Vec<u8> {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: SAMPLE_RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut cur = Cursor::new(Vec::with_capacity(44 + samples.len() * 2));
+    {
+        let mut w = hound::WavWriter::new(&mut cur, spec).expect("in-memory WAV writer");
+        let mut w16 = w.get_i16_writer(samples.len() as u32);
+        for &s in samples {
+            w16.write_sample(s);
+        }
+        w16.flush().expect("in-memory WAV write");
+        w.finalize().expect("in-memory WAV finalize");
+    }
+    cur.into_inner()
+}
+
+/// Decodes any PCM/float WAV (any rate, any channel count) to 16 kHz mono `f32` in `[-1, 1]`.
+pub fn decode_wav_16k_mono(bytes: &[u8]) -> Result<Vec<f32>> {
+    let mut r = hound::WavReader::new(Cursor::new(bytes)).context("invalid WAV")?;
+    let spec = r.spec();
+    if spec.channels == 0 || spec.sample_rate == 0 {
+        bail!("invalid WAV header");
+    }
+    let interleaved: Vec<f32> = match spec.sample_format {
+        hound::SampleFormat::Float => r.samples::<f32>().collect::<Result<_, _>>()?,
+        hound::SampleFormat::Int => {
+            let scale = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f32;
+            r.samples::<i32>()
+                .map(|s| s.map(|v| v as f32 * scale))
+                .collect::<Result<_, _>>()?
+        }
+    };
+    let mut mono = Vec::with_capacity(interleaved.len() / spec.channels as usize);
+    downmix(&interleaved, spec.channels as usize, &mut mono);
+    Ok(resample_all(&mono, spec.sample_rate, SAMPLE_RATE))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip() {
+        let pcm: Vec<i16> = (0..1600)
+            .map(|i| ((i as f32 / 10.0).sin() * 10000.0) as i16)
+            .collect();
+        let bytes = encode_wav_16k_mono(&pcm);
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(&bytes[8..12], b"WAVE");
+        assert_eq!(bytes.len(), 44 + pcm.len() * 2);
+        // sample rate field
+        assert_eq!(
+            u32::from_le_bytes(bytes[24..28].try_into().unwrap()),
+            16_000
+        );
+        let back = decode_wav_16k_mono(&bytes).unwrap();
+        assert_eq!(back.len(), pcm.len());
+        for (a, b) in pcm.iter().zip(&back) {
+            assert!((*a as f32 / 32768.0 - b).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn empty_recording_is_valid_wav() {
+        let bytes = encode_wav_16k_mono(&[]);
+        assert_eq!(bytes.len(), 44);
+        assert!(decode_wav_16k_mono(&bytes).unwrap().is_empty());
+    }
+
+    #[test]
+    fn to_i16_clips() {
+        assert_eq!(to_i16(2.0), 32767);
+        assert_eq!(to_i16(-2.0), -32767);
+        assert_eq!(to_i16(0.0), 0);
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        assert!(decode_wav_16k_mono(b"not a wav").is_err());
+    }
+}

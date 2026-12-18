@@ -1,0 +1,180 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  CARGO_TERM_COLOR: always
+  # ONNX Runtime version for the shared library bundled in the installers.
+  # Keep in sync with the version the `ort` crate expects in crates/notas-voice.
+  ORT_VERSION: "1.31.1"
+
+permissions:
+  contents: write
+
+jobs:
+  desktop:
+    name: Desktop (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            format: nsis
+            ort_asset: onnxruntime-win-x64-@VER@.zip
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            format: dmg
+            ort_asset: onnxruntime-osx-arm64-@VER@.tgz
+          # macOS Intel: Microsoft no publica ONNX Runtime 1.31 para x86_64-apple-darwin; no soportado en v0.1.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editor/package-lock.json
+      - name: Build editor bundle
+        run: |
+          npm --prefix editor ci
+          npm --prefix editor run build
+      - name: Download ONNX Runtime ${{ env.ORT_VERSION }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="${{ matrix.ort_asset }}"; asset="${asset/@VER@/$ORT_VERSION}"
+          url="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${asset}"
+          mkdir -p ort-dl apps/desktop/ort-lib
+          curl -fsSL "$url" -o "ort-dl/$asset"
+          case "$asset" in
+            *.zip) unzip -q "ort-dl/$asset" -d ort-dl/x; cp ort-dl/x/*/lib/onnxruntime.dll apps/desktop/ort-lib/ ;;
+            *.tgz) tar -xzf "ort-dl/$asset" -C ort-dl; cp ort-dl/*/lib/libonnxruntime*.dylib apps/desktop/ort-lib/ ;;
+          esac
+          ls -la apps/desktop/ort-lib
+      - name: Build desktop (release)
+        run: cargo build --release -p notas --target ${{ matrix.target }}
+      - name: Stage binary where Packager.toml expects it
+        shell: bash
+        run: |
+          mkdir -p target/release
+          cp target/${{ matrix.target }}/release/notas* target/release/ 2>/dev/null || true
+          # MSVC links WebView2LoaderStatic.lib (no DLL). A GNU build imports WebView2Loader.dll,
+          # which must then ship next to notas.exe.
+          case "${{ matrix.target }}" in
+            *-windows-gnu)
+              dll=$(find target/${{ matrix.target }}/release -name WebView2Loader.dll | head -n1)
+              test -n "$dll" && cp "$dll" apps/desktop/ort-lib/ ;;
+          esac
+          ls -la apps/desktop/ort-lib
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --locked
+      - name: Package
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          # Optional macOS signing/notarization: empty secrets (unset) mean an unsigned build.
+          CKP_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CKP_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: cargo packager --release --formats ${{ matrix.format }}
+      - name: Check the installer payload (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          installer=$(find target/packager -maxdepth 2 -name '*.exe' | head -n1)
+          7z l "$installer" > payload.txt
+          cat payload.txt
+          # Installed into $INSTDIR next to notas.exe (Packager.toml: target = ".").
+          grep -i "onnxruntime.dll" payload.txt
+          grep -i "notas.exe" payload.txt
+      - name: Collect artifacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          find target/packager -maxdepth 2 \( -name '*.exe' -o -name '*.dmg' \) -exec cp {} dist/ \;
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  obsidian:
+    name: Obsidian plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Resolve wasm-bindgen version from Cargo.lock
+        id: wb
+        run: |
+          v=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/[version = "]/,""); print; exit}' Cargo.lock)
+          test -n "$v" || { echo "wasm-bindgen not found in Cargo.lock"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - run: cargo install wasm-bindgen-cli --version "${{ steps.wb.outputs.version }}" --locked
+      - run: cargo build -p notas-wasm --target wasm32-unknown-unknown --release
+      - run: >
+          wasm-bindgen --target web --out-dir crates/notas-wasm/pkg
+          target/wasm32-unknown-unknown/release/notas_wasm.wasm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/obsidian/package-lock.json
+      - run: npm --prefix apps/obsidian ci
+      - run: npm --prefix apps/obsidian run build
+      - run: npm --prefix apps/obsidian run smoke
+      - name: Zip plugin
+        run: |
+          mkdir -p dist/notas-obsidian
+          cp apps/obsidian/main.js apps/obsidian/manifest.json apps/obsidian/styles.css dist/notas-obsidian/
+          (cd dist && zip -r notas-obsidian-${{ github.ref_name }}.zip notas-obsidian)
+          # Loose files too, as required by Obsidian community releases and BRAT.
+          cp apps/obsidian/main.js apps/obsidian/manifest.json apps/obsidian/styles.css dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-plugin
+          path: |
+            dist/notas-obsidian-*.zip
+            dist/main.js
+            dist/manifest.json
+            dist/styles.css
+          if-no-files-found: error
+
+  release:
+    name: Draft GitHub Release
+    needs: [desktop, obsidian]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Checksums
+        working-directory: artifacts
+        run: |
+          ls -la
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: artifacts/*

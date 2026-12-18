@@ -1,0 +1,546 @@
+use dioxus::prelude::*;
+use notas_core::{AfterSave, AiProvider, Appearance, Destination, Theme, UiLang};
+
+use crate::actions;
+use crate::i18n::{tr, trf};
+use crate::icons::Icon;
+use crate::state::*;
+use crate::system;
+use crate::ui::cls;
+use crate::ui::editor_pane::ModelCard;
+use crate::voice;
+
+#[component]
+pub fn SettingsSheet(tab: SettingsTab) -> Element {
+    let state = use_app();
+    let lang = state.lang();
+    let close = move |_| {
+        let mut s = state.settings_open;
+        s.set(None);
+    };
+    let nav = move |t: SettingsTab, key: &'static str| {
+        rsx! {
+            button {
+                class: cls("sheet-nav-item", &[(tab == t, "is-active")]),
+                onclick: move |_| {
+                    let mut s = state.settings_open;
+                    s.set(Some(t));
+                },
+                {tr(lang, key)}
+            }
+        }
+    };
+    rsx! {
+        div {
+            class: "sheet-backdrop",
+            onclick: close,
+            div {
+                class: "sheet",
+                role: "dialog",
+                "aria-label": tr(lang, "settings"),
+                onclick: move |e| e.stop_propagation(),
+                div { class: "sheet-head",
+                    h2 { class: "sheet-title", {tr(lang, "settings")} }
+                    button { class: "icon-btn", "aria-label": tr(lang, "close"), onclick: close, Icon { name: "close" } }
+                }
+                div { class: "sheet-body",
+                    nav { class: "sheet-nav",
+                        {nav(SettingsTab::General, "tab_general")}
+                        {nav(SettingsTab::Appearance, "tab_appearance")}
+                        {nav(SettingsTab::Notes, "tab_notes")}
+                        {nav(SettingsTab::Voice, "tab_voice")}
+                        {nav(SettingsTab::Ai, "tab_ai")}
+                        {nav(SettingsTab::About, "tab_about")}
+                    }
+                    div { class: "sheet-panel",
+                        match tab {
+                            SettingsTab::General => rsx! { GeneralTab {} },
+                            SettingsTab::Appearance => rsx! { AppearanceTab {} },
+                            SettingsTab::Notes => rsx! { NotesTab {} },
+                            SettingsTab::Voice => rsx! { VoiceTab {} },
+                            SettingsTab::Ai => rsx! { AiTab {} },
+                            SettingsTab::About => rsx! { AboutTab {} },
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Field(
+    label: String,
+    hint: Option<String>,
+    #[props(default)] error: bool,
+    children: Element,
+) -> Element {
+    rsx! {
+        div { class: "field",
+            div { class: "field-text",
+                div { class: "field-label", "{label}" }
+                if let Some(h) = hint {
+                    div { class: cls("field-hint", &[(error, "is-error")]), "{h}" }
+                }
+            }
+            div { class: "field-control", {children} }
+        }
+    }
+}
+
+#[component]
+fn GeneralTab() -> Element {
+    let state = use_app();
+    let lang = state.lang();
+    let s = state.settings.read().clone();
+    let mut capturing = use_signal(|| false);
+    let hotkey = system::effective_hotkey(&s.hotkey);
+    let hk_err = state.hotkey_error.read().clone();
+    let hk_hint = match &hk_err {
+        Some(e) => e.clone(),
+        None => tr(
+            lang,
+            if capturing() {
+                "hotkey_capture_hint"
+            } else {
+                "hotkey_hint"
+            },
+        )
+        .to_string(),
+    };
+    rsx! {
+        div { class: "sheet-section", {tr(lang, "section_language")} }
+        Field { label: tr(lang, "language").to_string(), hint: Some(tr(lang, "language_hint").to_string()),
+            select {
+                class: "select",
+                value: match s.lang { UiLang::Auto => "auto", UiLang::Es => "es", UiLang::En => "en" },
+                onchange: move |e| {
+                    let v = match e.value().as_str() { "es" => UiLang::Es, "en" => UiLang::En, _ => UiLang::Auto };
+                    state.update_settings(|s| s.lang = v);
+                },
+                option { value: "auto", selected: s.lang == UiLang::Auto, {tr(lang, "lang_auto")} }
+                option { value: "es", selected: s.lang == UiLang::Es, "Español" }
+                option { value: "en", selected: s.lang == UiLang::En, "English" }
+            }
+        }
+        div { class: "sheet-section", {tr(lang, "section_window")} }
+        Field { label: tr(lang, "hotkey").to_string(), hint: Some(hk_hint), error: hk_err.is_some(),
+            input {
+                class: cls("input hotkey-input", &[(capturing(), "is-capturing")]),
+                r#type: "text",
+                readonly: true,
+                "data-capture": "1",
+                value: if capturing() { tr(lang, "hotkey_press").to_string() } else { hotkey.clone() },
+                onfocus: move |_| capturing.set(true),
+                onblur: move |_| capturing.set(false),
+                onkeydown: move |e| {
+                    e.prevent_default();
+                    if e.key() == Key::Escape {
+                        capturing.set(false);
+                        state.shell().send(crate::shell::ShellCmd::Focus(".sheet-title".into(), false));
+                        return;
+                    }
+                    let m = e.modifiers();
+                    let code = e.code().to_string();
+                    let Some(combo) = system::hotkey_from_parts(m.ctrl(), m.alt(), m.shift(), m.meta(), &code) else { return };
+                    let mut err = state.hotkey_error;
+                    match system::parse_hotkey(&combo) {
+                        Err(k) => err.set(Some(tr(state.lang(), k).to_string())),
+                        Ok(_) => match actions::register_hotkey(state, &combo) {
+                            Ok(()) => {
+                                err.set(None);
+                                state.update_settings(|s| s.hotkey = combo.clone());
+                                capturing.set(false);
+                                crate::actions::toast(state, ToastKind::Success, trf(state.lang(), "hotkey_set", &[&combo]), None);
+                            }
+                            Err(k) => err.set(Some(trf(state.lang(), k, &[&combo]))),
+                        },
+                    }
+                },
+            }
+            if system::effective_hotkey(&s.hotkey) != system::default_hotkey() {
+                button { class: "btn btn-ghost", onclick: move |_| {
+                    let d = system::default_hotkey().to_string();
+                    let mut err = state.hotkey_error;
+                    match actions::register_hotkey(state, &d) {
+                        Ok(()) => { err.set(None); state.update_settings(|s| s.hotkey = d.clone()); }
+                        Err(k) => err.set(Some(trf(state.lang(), k, &[&d]))),
+                    }
+                }, {tr(lang, "reset")} }
+            }
+        }
+        Field { label: tr(lang, "close_to_tray").to_string(), hint: Some(tr(lang, "close_to_tray_hint").to_string()),
+            input { r#type: "checkbox", class: "switch", checked: s.close_to_tray, "aria-label": tr(lang, "close_to_tray"),
+                onchange: move |e| { let v = e.checked(); state.update_settings(|s| s.close_to_tray = v); } }
+        }
+        Field { label: tr(lang, "start_with_system").to_string(), hint: Some(tr(lang, "start_with_system_hint").to_string()),
+            input { r#type: "checkbox", class: "switch", checked: s.start_with_system, "aria-label": tr(lang, "start_with_system"),
+                onchange: move |e| {
+                    let v = e.checked();
+                    match system::set_autostart(v) {
+                        Ok(()) => state.update_settings(|s| s.start_with_system = v),
+                        Err(err) => {
+                            log::error!("autostart: {err}");
+                            actions::toast(state, ToastKind::Error, trf(state.lang(), "autostart_failed", &[&err]), None);
+                        }
+                    }
+                } }
+        }
+        Field { label: tr(lang, "after_save").to_string(), hint: Some(tr(lang, "after_save_hint").to_string()),
+            div { class: "segmented",
+                button { class: cls("seg-btn", &[(s.after_save == AfterSave::Stay, "is-active")]),
+                    onclick: move |_| state.update_settings(|s| s.after_save = AfterSave::Stay), {tr(lang, "after_save_stay")} }
+                button { class: cls("seg-btn", &[(s.after_save == AfterSave::Hide, "is-active")]),
+                    onclick: move |_| state.update_settings(|s| s.after_save = AfterSave::Hide), {tr(lang, "after_save_hide")} }
+            }
+        }
+        div { class: "sheet-section", {tr(lang, "section_shortcuts")} }
+        div { class: "shortcut-list",
+            for (k, d) in [("Ctrl+N", "sc_new"), ("Ctrl+Enter", "sc_save"), ("Alt+1…4", "sc_dest"), ("Ctrl+F", "sc_search"), ("Ctrl+J", "sc_ai"), ("Ctrl+Shift+Space", "sc_dictate"), ("Ctrl+Shift+T", "sc_theme"), ("Ctrl+\\", "sc_sidebar"), ("Ctrl+L", "sc_task"), ("Esc", "sc_esc")] {
+                div { class: "shortcut-row", key: "{k}",
+                    span { {tr(lang, d)} }
+                    span { class: "kbd", {crate::ui::display_keys(k)} }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn AppearanceTab() -> Element {
+    let state = use_app();
+    let lang = state.lang();
+    let s = state.settings.read().clone();
+    let card = move |t: Theme, key: &'static str, swatch: &'static str| {
+        rsx! {
+            button {
+                class: cls("theme-card", &[(s.theme == t, "is-active")]),
+                "data-swatch": swatch,
+                "aria-pressed": if s.theme == t { "true" } else { "false" },
+                onclick: move |_| state.update_settings(|s| s.theme = t),
+                span { class: "theme-swatch",
+                    span { class: "sw-side" }
+                    span { class: "sw-list" }
+                    span { class: "sw-page" }
+                }
+                span { class: "theme-name", {tr(lang, key)} }
+                span { class: "theme-desc", {tr(lang, match t { Theme::Habitual => "theme_habitual_desc", Theme::Ficha => "theme_ficha_desc", Theme::Bitacora => "theme_bitacora_desc" })} }
+            }
+        }
+    };
+    let seg = move |a: Appearance, key: &'static str| {
+        rsx! {
+            button { class: cls("seg-btn", &[(s.appearance == a, "is-active")]),
+                onclick: move |_| state.update_settings(|s| s.appearance = a), {tr(lang, key)} }
+        }
+    };
+    rsx! {
+        div { class: "sheet-section", {tr(lang, "theme")} }
+        div { class: "theme-grid",
+            {card(Theme::Habitual, "theme_habitual", "habitual")}
+            {card(Theme::Ficha, "theme_ficha", "ficha")}
+            {card(Theme::Bitacora, "theme_bitacora", "bitacora")}
+        }
+        Field { label: tr(lang, "appearance").to_string(), hint: Some(tr(lang, "appearance_hint").to_string()),
+            div { class: "segmented",
+                {seg(Appearance::System, "appearance_system")}
+                {seg(Appearance::Light, "appearance_light")}
+                {seg(Appearance::Dark, "appearance_dark")}
+            }
+        }
+    }
+}
+
+#[component]
+fn NotesTab() -> Element {
+    let state = use_app();
+    let lang = state.lang();
+    let s = state.settings.read().clone();
+    let vault = state.vault.read().clone();
+    let root = vault
+        .as_ref()
+        .map(|v| v.root.display().to_string())
+        .unwrap_or_default();
+    let layout_inbox = vault
+        .as_ref()
+        .map(|v| v.layout.inbox_file.clone())
+        .unwrap_or_default();
+    let daily = vault
+        .as_ref()
+        .map(|v| format!("{}/{}", v.layout.daily_folder, v.layout.daily_format))
+        .unwrap_or_default();
+    let mut inbox = use_signal(|| s.inbox_file.clone());
+    let mut folder = use_signal(|| s.new_note_folder.clone());
+    let dest_val = match s.default_destination {
+        Destination::NewNote => "new",
+        Destination::Daily => "daily",
+        Destination::Inbox => "inbox",
+        Destination::Append { .. } => "inbox",
+    };
+    rsx! {
+        div { class: "sheet-section", {tr(lang, "section_vault")} }
+        Field { label: tr(lang, "vault_folder").to_string(), hint: Some(root.clone()),
+            button { class: "btn", onclick: move |_| actions::choose_folder(state), Icon { name: "folder", class: "icon-sm" } {tr(lang, "choose")} }
+        }
+        if vault.as_ref().is_some_and(|v| v.is_obsidian()) {
+            div { class: "field-note", Icon { name: "info", class: "icon-sm" } {trf(lang, "obsidian_detected", &[daily.trim_start_matches('/')])} }
+        }
+        div { class: "sheet-section", {tr(lang, "section_capture")} }
+        Field { label: tr(lang, "inbox_file").to_string(), hint: Some(tr(lang, "inbox_file_hint").to_string()),
+            input { class: "input", r#type: "text", placeholder: "{layout_inbox}", value: "{inbox}",
+                oninput: move |e| inbox.set(e.value()),
+                onchange: move |_| {
+                    let v = inbox.peek().trim().to_string();
+                    state.update_settings(|s| s.inbox_file = v);
+                    actions::reopen_vault(state);
+                } }
+        }
+        Field { label: tr(lang, "notes_folder").to_string(), hint: Some(tr(lang, "notes_folder_hint").to_string()),
+            input { class: "input", r#type: "text", placeholder: tr(lang, "vault_root"), value: "{folder}",
+                oninput: move |e| folder.set(e.value()),
+                onchange: move |_| {
+                    let v = folder.peek().trim().to_string();
+                    state.update_settings(|s| s.new_note_folder = v);
+                    actions::reopen_vault(state);
+                } }
+        }
+        Field { label: tr(lang, "default_dest").to_string(), hint: Some(tr(lang, "default_dest_hint").to_string()),
+            select { class: "select", value: dest_val,
+                onchange: move |e| {
+                    let d = match e.value().as_str() { "daily" => Destination::Daily, "inbox" => Destination::Inbox, _ => Destination::NewNote };
+                    state.update_settings(|s| s.default_destination = d.clone());
+                    if state.is_compose() { let mut dd = state.dest; dd.set(d); }
+                },
+                option { value: "new", selected: dest_val == "new", {tr(lang, "dest_new")} }
+                option { value: "daily", selected: dest_val == "daily", {tr(lang, "dest_daily")} }
+                option { value: "inbox", selected: dest_val == "inbox", {tr(lang, "dest_inbox")} }
+            }
+        }
+    }
+}
+
+fn dir_size(p: &std::path::Path) -> u64 {
+    std::fs::read_dir(p)
+        .map(|r| {
+            r.flatten()
+                .map(|e| match e.metadata() {
+                    Ok(m) if m.is_dir() => dir_size(&e.path()),
+                    Ok(m) => m.len(),
+                    Err(_) => 0,
+                })
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
+#[component]
+fn VoiceTab() -> Element {
+    let state = use_app();
+    let lang = state.lang();
+    let s = state.settings.read().clone();
+    let mic = state.mic_test.read().clone();
+    // Re-check on every render of this tab (cheap: a few stat calls).
+    let ready = use_memo(move || {
+        let _ = state.model.read().downloading;
+        voice::models_ready()
+    })();
+    let size_mb = if ready {
+        dir_size(&notas_voice::models_dir()) / 1_000_000
+    } else {
+        0
+    };
+    let devices = use_hook(notas_voice::input_devices);
+    let mic_icon = if mic.running { "stop" } else { "mic" };
+    let device = s.voice.device.clone().unwrap_or_default();
+    rsx! {
+        div { class: "sheet-section", {tr(lang, "section_model")} }
+        if ready {
+            Field { label: tr(lang, "model_title").to_string(), hint: Some(trf(lang, "model_installed", &[&size_mb.to_string()])),
+                button { class: "btn btn-danger", onclick: move |_| {
+                    match voice::remove_models() {
+                        Ok(()) => { let mut m = state.model; m.with_mut(|m| m.done = 0); actions::toast(state, ToastKind::Info, tr(state.lang(), "model_removed"), None); }
+                        Err(e) => actions::toast(state, ToastKind::Error, trf(state.lang(), "model_remove_failed", &[&e]), None),
+                    }
+                }, Icon { name: "trash", class: "icon-sm" } {tr(lang, "remove")} }
+            }
+        } else {
+            div { class: "field field-card", ModelCard { closable: false } }
+        }
+        div { class: "sheet-section", {tr(lang, "section_mic")} }
+        Field { label: tr(lang, "microphone").to_string(), hint: Some(tr(lang, "microphone_hint").to_string()),
+            select { class: "select", value: "{device}",
+                onchange: move |e| {
+                    let v = e.value();
+                    let d = (!v.is_empty()).then_some(v);
+                    crate::ws_bridge::set_device(d.clone());
+                    state.update_settings(|s| s.voice.device = d);
+                },
+                option { value: "", selected: device.is_empty(), {tr(lang, "mic_default")} }
+                for d in devices.iter() {
+                    option { key: "{d}", value: "{d}", selected: &device == d, "{d}" }
+                }
+            }
+        }
+        Field {
+            label: tr(lang, "mic_test").to_string(),
+            hint: Some(match (&mic.error, mic.running, mic.text.is_empty()) {
+                (Some(e), _, _) => e.clone(),
+                (None, true, true) => tr(lang, "mic_test_speak").to_string(),
+                (None, _, false) => format!("“{}”", mic.text),
+                _ => tr(lang, "mic_test_hint").to_string(),
+            }),
+            error: mic.error.is_some(),
+            if mic.running {
+                span { class: "meter", span { class: "meter-fill", style: "--level:{mic.level:.2}" } }
+            }
+            button {
+                class: "btn",
+                disabled: !ready || state.dictation.read().active(),
+                onclick: move |_| {
+                    let mut mt = state.mic_test;
+                    if mt.peek().running {
+                        voice::stop_mic_test();
+                        mt.with_mut(|m| { m.running = false; m.level = 0.0; });
+                    } else {
+                        mt.set(MicTest { running: true, ..Default::default() });
+                        voice::start_mic_test(state.settings.peek().voice.device.clone());
+                    }
+                },
+                Icon { name: mic_icon, class: "icon-sm" }
+                {tr(lang, if mic.running { "stop" } else { "test" })}
+            }
+        }
+        Field { label: tr(lang, "keep_audio").to_string(), hint: Some(tr(lang, "keep_audio_hint").to_string()),
+            input { r#type: "checkbox", class: "switch", checked: s.voice.keep_audio, "aria-label": tr(lang, "keep_audio"),
+                onchange: move |e| { let v = e.checked(); state.update_settings(|s| s.voice.keep_audio = v); } }
+        }
+        div { class: "sheet-section", {tr(lang, "section_obsidian")} }
+        Field { label: tr(lang, "bridge").to_string(), hint: Some(tr(lang, "bridge_hint").to_string()),
+            input { r#type: "checkbox", class: "switch", checked: s.voice.bridge_enabled, "aria-label": tr(lang, "bridge"),
+                onchange: move |e| { let v = e.checked(); state.update_settings(|s| s.voice.bridge_enabled = v); } }
+        }
+    }
+}
+
+#[component]
+fn AiTab() -> Element {
+    let state = use_app();
+    let lang = state.lang();
+    let s = state.settings.read().clone();
+    let mut key = use_signal(String::new);
+    let mut has_key = use_signal(notas_ai::has_api_key);
+    let cc_available = use_hook(notas_ai::claude_code_available);
+    let cc_icon = if cc_available { "ok" } else { "alert" };
+    let test = state.ai_test.read().clone();
+    let mut testing = use_signal(|| false);
+    use_effect(move || {
+        if state.ai_test.read().is_some() {
+            testing.set(false);
+        }
+    });
+    let seg = move |p: AiProvider, k: &'static str| {
+        rsx! {
+            button { class: cls("seg-btn", &[(s.ai.provider == p, "is-active")]),
+                onclick: move |_| {
+                    let mut t = state.ai_test;
+                    t.set(None);
+                    state.update_settings(|s| s.ai.provider = p);
+                }, {tr(lang, k)} }
+        }
+    };
+    let model = if s.ai.model.is_empty() {
+        notas_ai::DEFAULT_MODEL.to_string()
+    } else {
+        s.ai.model.clone()
+    };
+    rsx! {
+        div { class: "sheet-section", {tr(lang, "section_ai")} }
+        Field { label: tr(lang, "ai_provider").to_string(), hint: Some(tr(lang, "ai_provider_hint").to_string()),
+            div { class: "segmented",
+                {seg(AiProvider::Off, "ai_off")}
+                {seg(AiProvider::ClaudeCode, "ai_claude_code")}
+                {seg(AiProvider::Api, "ai_api")}
+            }
+        }
+        if s.ai.provider == AiProvider::ClaudeCode {
+            div { class: cls("field-note", &[(!cc_available, "is-error")]),
+                Icon { name: cc_icon, class: "icon-sm" }
+                {tr(lang, if cc_available { "cc_found" } else { "cc_missing" })}
+            }
+        }
+        if s.ai.provider == AiProvider::Api {
+            Field { label: tr(lang, "ai_model").to_string(), hint: Some(tr(lang, "ai_model_hint").to_string()),
+                select { class: "select", value: "{model}",
+                    onchange: move |e| { let v = e.value(); state.update_settings(|s| s.ai.model = v); },
+                    option { value: notas_ai::MODEL_OPUS, selected: model == notas_ai::MODEL_OPUS, "Claude Opus" }
+                    option { value: notas_ai::MODEL_SONNET, selected: model == notas_ai::MODEL_SONNET, "Claude Sonnet" }
+                    option { value: notas_ai::MODEL_HAIKU, selected: model == notas_ai::MODEL_HAIKU, "Claude Haiku" }
+                }
+            }
+            Field { label: tr(lang, "api_key").to_string(), hint: Some(tr(lang, if has_key() { "api_key_saved" } else { "api_key_hint" }).to_string()),
+                if has_key() {
+                    span { class: "chip", Icon { name: "key", class: "icon-sm" } {tr(lang, "saved_key")} }
+                    button { class: "btn btn-danger", onclick: move |_| {
+                        match notas_ai::delete_api_key() {
+                            Ok(()) => has_key.set(false),
+                            Err(e) => actions::toast(state, ToastKind::Error, e.to_string(), None),
+                        }
+                    }, {tr(lang, "delete_key")} }
+                } else {
+                    input { class: "input", r#type: "password", autocomplete: "off", spellcheck: "false",
+                        placeholder: "sk-ant-…", value: "{key}", oninput: move |e| key.set(e.value()) }
+                    button { class: "btn btn-primary", disabled: key.read().trim().is_empty(), onclick: move |_| {
+                        let k = key.peek().trim().to_string();
+                        match notas_ai::set_api_key(&k) {
+                            Ok(()) => { key.set(String::new()); has_key.set(true); }
+                            Err(e) => actions::toast(state, ToastKind::Error, e.to_string(), None),
+                        }
+                    }, {tr(lang, "save")} }
+                }
+            }
+        }
+        if s.ai.provider != AiProvider::Off {
+            Field {
+                label: tr(lang, "ai_test").to_string(),
+                hint: Some(match &test {
+                    Some(Ok(m)) => trf(lang, "ai_test_ok", &[m]),
+                    Some(Err(e)) => e.clone(),
+                    None => tr(lang, if testing() { "ai_testing" } else { "ai_test_hint" }).to_string(),
+                }),
+                error: matches!(test, Some(Err(_))),
+                button { class: "btn", disabled: testing(), onclick: move |_| {
+                    let mut t = state.ai_test;
+                    t.set(None);
+                    testing.set(true);
+                    crate::ai::test(crate::ai::provider(&state.settings.peek().ai));
+                }, {tr(lang, "test_connection")} }
+            }
+        }
+        div { class: "field-note", Icon { name: "info", class: "icon-sm" } {tr(lang, "ai_privacy")} }
+    }
+}
+
+#[component]
+fn AboutTab() -> Element {
+    let state = use_app();
+    let lang = state.lang();
+    let cfg = crate::prefs::config_dir();
+    rsx! {
+        div { class: "about",
+            img { class: "about-icon", src: crate::ICON_DATA_URL.as_str(), alt: "" }
+            div {
+                div { class: "about-name", "Notas" }
+                div { class: "field-hint", {trf(lang, "version", &[env!("CARGO_PKG_VERSION")])} }
+            }
+        }
+        div { class: "sheet-section", {tr(lang, "privacy")} }
+        p { class: "about-text", {tr(lang, "privacy_text")} }
+        div { class: "sheet-section", {tr(lang, "licenses")} }
+        p { class: "about-text", {tr(lang, "licenses_text")} }
+        div { class: "about-links",
+            button { class: "btn", onclick: |_| system::open_url("https://github.com/Irico17/notas-app/blob/main/NOTICE.md"), Icon { name: "globe", class: "icon-sm" } {tr(lang, "third_party")} }
+            button { class: "btn", onclick: |_| system::open_url("https://github.com/Irico17/notas-app"), Icon { name: "share", class: "icon-sm" } {tr(lang, "source_code")} }
+            button { class: "btn btn-ghost", onclick: move |_| system::reveal(&cfg.join("notas.log")), Icon { name: "reveal", class: "icon-sm" } {tr(lang, "open_logs")} }
+        }
+    }
+}

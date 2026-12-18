@@ -1,0 +1,20 @@
+[package]
+name = "notas-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+ureq = { version = "2", default-features = false, features = ["native-tls"] }
+native-tls = "0.2"
+keyring = { version = "3", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
+

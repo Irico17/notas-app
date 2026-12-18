@@ -1,0 +1,443 @@
+// Notas editor: CodeMirror 6 + Markdown live preview. Exposes window.NotasEditor.
+import { EditorState, EditorSelection, Compartment, StateField, StateEffect } from "@codemirror/state";
+import { EditorView, keymap, drawSelection, Decoration, WidgetType, placeholder as cmPlaceholder } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { syntaxHighlighting, StreamLanguage, indentOnInput, bracketMatching } from "@codemirror/language";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
+import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+import { python } from "@codemirror/lang-python";
+import { javascript } from "@codemirror/lang-javascript";
+import { sql } from "@codemirror/lang-sql";
+import { json } from "@codemirror/lang-json";
+import { html } from "@codemirror/lang-html";
+import { cpp } from "@codemirror/lang-cpp";
+import { rust } from "@codemirror/lang-rust";
+import { css } from "@codemirror/lang-css";
+import { shell } from "@codemirror/legacy-modes/mode/shell";
+import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
+import { livePreview, setMediaResolver } from "./livepreview.js";
+import { theme, highlight } from "./theme.js";
+
+const PLACEHOLDERS = {
+  es: "Escribe tu nota…  usa # títulos, - listas, - [ ] tareas, ``` código, [[enlaces]]",
+  en: "Write your note…  use # headings, - lists, - [ ] tasks, ``` code, [[links]]",
+};
+
+// ---- media (images / audio) ------------------------------------------------
+const media = new Map(); // name -> url registered by addMedia / paste
+const API = {};          // public object (window.NotasEditor)
+API.resolveMedia = null; // host hook: (name) => url | Promise<url>
+setMediaResolver((name) => {
+  name = name.split("|")[0].trim();
+  if (media.has(name)) return media.get(name);
+  return typeof API.resolveMedia === "function" ? API.resolveMedia(name) : null;
+});
+
+// ---- smart spacing for dictation ------------------------------------------
+const LIST_PREFIX = /^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/;
+export function smartText(before, after, text) {
+  text = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  const lineBefore = before.slice(before.lastIndexOf("\n") + 1);
+  const prev = before.slice(-1);
+  let cap = false;
+  if (!before || prev === "\n" || lineBefore.replace(LIST_PREFIX, "").trim() === "") cap = true;
+  else if (/[.!?…][)"'»”\]]*\s*$/.test(before)) cap = true;
+  if (cap) text = text.replace(/^(\P{L}*)(\p{L})/u, (m, a, b) => a + b.toUpperCase());
+  const needSpace = before && !/\s/.test(prev) && !/[(\[{¿¡«“"']$/.test(prev) && !/^[.,;:!?…)\]}»”%]/.test(text);
+  const next = after.slice(0, 1);
+  const trail = next && /[\p{L}\p{N}]/u.test(next);
+  return (needSpace ? " " : "") + text + (trail ? " " : "");
+}
+const ctxAt = (state, pos) => [state.sliceDoc(Math.max(0, pos - 400), pos), state.sliceDoc(pos, pos + 2)];
+
+// ---- ghost (dictation partial) ---------------------------------------------
+class GhostWidget extends WidgetType {
+  constructor(text) { super(); this.text = text; }
+  eq(o) { return o.text === this.text; }
+  toDOM() {
+    const s = document.createElement("span");
+    s.className = "cm-ghost";
+    s.setAttribute("aria-hidden", "true");
+    s.textContent = this.text;
+    return s;
+  }
+  ignoreEvent() { return true; }
+}
+const setGhost = StateEffect.define(); // {pos, text} | null
+const ghostField = StateField.define({
+  create: () => null,
+  update(g, tr) {
+    if (g && tr.docChanged) g = { ...g, pos: tr.changes.mapPos(g.pos, 1) };
+    for (const e of tr.effects) if (e.is(setGhost)) g = e.value;
+    return g;
+  },
+  provide: (f) => EditorView.decorations.from(f, (g) =>
+    g && g.text ? Decoration.set([Decoration.widget({ widget: new GhostWidget(g.text), side: 1 }).range(g.pos)]) : Decoration.none),
+});
+
+// ---- code block languages ---------------------------------------------------
+const cache = {};
+const lazy = (k, f) => () => cache[k] || (cache[k] = f());
+const sh = lazy("sh", () => StreamLanguage.define(shell));
+const ps = lazy("ps", () => StreamLanguage.define(powerShell));
+const py = lazy("py", () => python().language);
+const js = lazy("js", () => javascript().language);
+const ts = lazy("ts", () => javascript({ typescript: true }).language);
+const sq = lazy("sql", () => sql().language);
+const jn = lazy("json", () => json().language);
+const ht = lazy("html", () => html().language);
+const cc = lazy("cpp", () => cpp().language);
+const rs = lazy("rust", () => rust().language);
+const cs = lazy("css", () => css().language);
+const LANGS = {
+  bash: sh, sh, shell: sh, zsh: sh, console: sh,
+  powershell: ps, ps1: ps, ps, pwsh: ps,
+  python: py, py,
+  javascript: js, js, node: js, typescript: ts, ts,
+  sql: sq, mysql: sq, json: jn, html: ht, xml: ht,
+  c: cc, cpp: cc, "c++": cc, rust: rs, rs, css: cs,
+};
+const codeLanguages = (info) => { const f = LANGS[(info || "").trim().toLowerCase()]; return f ? f() : null; };
+
+// ---- wikilink completion ----------------------------------------------------
+let NOTES = [];
+function wikiCompletion(ctx) {
+  const m = ctx.matchBefore(/\[\[[^\]\n|]*/);
+  if (!m) return null;
+  return {
+    from: m.from + 2, filter: true,
+    options: NOTES.map((n) => {
+      const name = n.split("/").pop().replace(/\.md$/i, "");
+      const folder = n.includes("/") ? n.slice(0, n.lastIndexOf("/")) : "";
+      return {
+        label: name, detail: folder,
+        apply: (view, c, from, to) => {
+          const hasClose = view.state.sliceDoc(to, to + 2) === "]]";
+          view.dispatch({ changes: { from, to, insert: name + (hasClose ? "" : "]]") }, selection: { anchor: from + name.length + 2 } });
+        },
+      };
+    }),
+  };
+}
+
+// ---- formatting shortcuts ---------------------------------------------------
+function wrap(mark) {
+  return (view) => {
+    view.dispatch(view.state.changeByRange((r) => {
+      const ins = mark + view.state.sliceDoc(r.from, r.to) + mark;
+      return {
+        changes: { from: r.from, to: r.to, insert: ins },
+        range: r.empty ? EditorSelection.cursor(r.from + mark.length) : EditorSelection.range(r.from + mark.length, r.to + mark.length),
+      };
+    }));
+    return true;
+  };
+}
+function toggleTask(view) {
+  const { state } = view;
+  const changes = [], seen = new Set();
+  for (const r of state.selection.ranges) {
+    const line = state.doc.lineAt(r.head);
+    if (seen.has(line.number)) continue;
+    seen.add(line.number);
+    const m = /^(\s*)([-*+] )?(\[[ xX]\] )?/.exec(line.text);
+    const indent = m[1].length;
+    if (m[3]) {
+      const p = line.from + indent + (m[2] ? m[2].length : 0) + 1;
+      changes.push({ from: p, to: p + 1, insert: /x/i.test(m[3]) ? " " : "x" });
+    } else if (m[2]) changes.push({ from: line.from + indent + m[2].length, insert: "[ ] " });
+    else changes.push({ from: line.from + indent, insert: "- [ ] " });
+  }
+  view.dispatch({ changes });
+  return true;
+}
+
+// ---- pasted / dropped images -------------------------------------------------
+const pad = (n) => String(n).padStart(2, "0");
+const usedNames = new Set();
+function pastedName(ext) {
+  const d = new Date();
+  const base = `Pasted image ${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  let name = `${base}.${ext}`, i = 1;
+  while (media.has(name) || usedNames.has(name)) name = `${base}-${i++}.${ext}`;
+  usedNames.add(name);
+  return name;
+}
+const isImage = (f) => f && (f.type || "").startsWith("image/");
+function insertImages(inst, files, pos) {
+  const imgs = [...files].filter(isImage);
+  if (!imgs.length) return false;
+  Promise.all(imgs.map((f) => new Promise((res) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg").replace("svg+xml", "svg");
+      const name = pastedName(ext);
+      media.set(name, r.result);
+      res({ name, dataUrl: r.result });
+    };
+    r.onerror = () => res(null);
+    r.readAsDataURL(f);
+  }))).then((items) => {
+    items = items.filter(Boolean);
+    if (!items.length) return;
+    const view = inst.view;
+    const at = Math.min(pos ?? view.state.selection.main.from, view.state.doc.length);
+    const line = view.state.doc.lineAt(at);
+    const insert = (at > line.from ? "\n" : "") + items.map((i) => `![[${i.name}]]`).join("\n") + "\n";
+    view.dispatch({ changes: { from: at, to: pos == null ? view.state.selection.main.to : at, insert },
+                    selection: { anchor: at + insert.length }, userEvent: "input.paste", scrollIntoView: true });
+    view.focus();
+    if (inst.onPaste) for (const i of items) { try { inst.onPaste(i); } catch (e) { console.error(e); } }
+  });
+  return true;
+}
+const URL_RE = /^https?:\/\/[^\s<>]+$/i;
+
+function domHandlers(inst) {
+  return EditorView.domEventHandlers({
+    paste(e, view) {
+      const files = [...(e.clipboardData?.items || [])].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+      if (insertImages(inst, files)) { e.preventDefault(); return true; }
+      const url = (e.clipboardData?.getData("text/plain") || "").trim();
+      const sel = view.state.selection.main;
+      if (URL_RE.test(url) && !sel.empty && view.state.selection.ranges.length === 1) {
+        e.preventDefault();
+        const ins = `[${view.state.sliceDoc(sel.from, sel.to)}](${url})`;
+        view.dispatch({ changes: { from: sel.from, to: sel.to, insert: ins }, selection: { anchor: sel.from + ins.length }, userEvent: "input.paste" });
+        return true;
+      }
+      return false;
+    },
+    drop(e, view) {
+      const files = [...(e.dataTransfer?.files || [])];
+      if (!files.length) return false;
+      if (files.some(isImage)) {
+        e.preventDefault();
+        const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+        return insertImages(inst, files, pos ?? undefined);
+      }
+      if (files.every((f) => /^text\/|json|xml/.test(f.type) || /\.(md|txt|csv)$/i.test(f.name))) return false;
+      e.preventDefault();
+      return true;
+    },
+    // Ctrl/Cmd+click on a link or [[wikilink]] -> host callback (webview cannot navigate)
+    click(e, view) {
+      if (!(e.ctrlKey || e.metaKey) || !inst.onLink) return false;
+      const el = e.target.closest?.("[data-href],[data-wiki]");
+      if (!el) return false;
+      e.preventDefault();
+      inst.onLink(el.dataset.wiki ? { kind: "wiki", target: el.dataset.wiki } : { kind: "url", target: el.dataset.href });
+      return true;
+    },
+  });
+}
+
+// ---- instances ----------------------------------------------------------------
+const instances = new Map();
+const need = (id) => instances.get(id);
+
+function extensions(inst, opts) {
+  return [
+    EditorView.lineWrapping,
+    markdown({ base: markdownLanguage, codeLanguages }),
+    syntaxHighlighting(highlight),
+    livePreview,
+    theme,
+    ghostField,
+    inst.phComp.of(cmPlaceholder(inst.placeholder)),
+    inst.roComp.of(inst.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
+    history(), drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(), highlightSelectionMatches(),
+    domHandlers(inst),
+    autocompletion({ override: [wikiCompletion], icons: false, activateOnTyping: true }),
+    keymap.of([
+      { key: "Mod-b", run: wrap("**") },
+      { key: "Mod-i", run: wrap("*") },
+      { key: "Mod-l", run: toggleTask },
+      ...closeBracketsKeymap, ...completionKeymap, ...searchKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap,
+    ]),
+    EditorView.updateListener.of((u) => {
+      if (u.docChanged && inst.onChange) { try { inst.onChange(u.state.doc.toString()); } catch (e) { console.error(e); } }
+      if (u.docChanged || u.geometryChanged || u.viewportChanged) for (const cb of inst.geo) { try { cb(); } catch (e) { console.error(e); } }
+    }),
+  ];
+}
+
+API.version = "0.1.0";
+
+API.mount = (elementId, opts = {}) => {
+  const parent = document.getElementById(elementId);
+  if (!parent) throw new Error("NotasEditor.mount: no element #" + elementId);
+  if (instances.has(elementId)) API.destroy(elementId);
+  const lang = opts.lang === "en" ? "en" : "es";
+  const inst = {
+    id: elementId, lang, readOnly: !!opts.readOnly, placeholder: opts.placeholder ?? PLACEHOLDERS[lang],
+    phComp: new Compartment(), roComp: new Compartment(), onChange: null, onPaste: null, onLink: null,
+    geo: [], margin: null, marginHooked: false,
+  };
+  const mk = (doc) => EditorState.create({ doc, extensions: extensions(inst) });
+  inst.mk = mk;
+  inst.view = new EditorView({ parent, state: mk(opts.value == null ? "" : String(opts.value)) });
+  instances.set(elementId, inst);
+  return true;
+};
+API.destroy = (id) => { const i = need(id); if (i) { i.view.destroy(); instances.delete(id); } };
+API.get = (id) => need(id)?.view.state.doc.toString() ?? "";
+// replaces the document silently (no onChange, undo history reset); cursor to the end
+API.set = (id, value) => {
+  const i = need(id); if (!i) return;
+  const text = value == null ? "" : String(value);
+  i.view.setState(i.mk(text));
+  i.view.dispatch({ selection: { anchor: text.length }, effects: EditorView.scrollIntoView(text.length) });
+  for (const cb of i.geo) cb();
+};
+// Replaces the document silently but keeps the cursor/selection where it was (clamped):
+// used when the file changed on disk and is reloaded under the user.
+API.reload = (id, value) => {
+  const i = need(id); if (!i) return;
+  const text = value == null ? "" : String(value);
+  const sel = i.view.state.selection.main;
+  const top = i.view.scrollDOM.scrollTop;
+  i.view.setState(i.mk(text));
+  const clamp = (p) => Math.max(0, Math.min(text.length, p));
+  i.view.dispatch({ selection: { anchor: clamp(sel.anchor), head: clamp(sel.head) } });
+  i.view.scrollDOM.scrollTop = top;
+  for (const cb of i.geo) cb();
+};
+API.focus = (id) => need(id)?.view.focus();
+API.insert = (id, text) => {
+  const i = need(id); if (!i) return;
+  i.view.dispatch(i.view.state.replaceSelection(String(text ?? "")), { scrollIntoView: true, userEvent: "input" });
+  i.view.focus();
+};
+API.replaceSelection = API.insert;
+API.selection = (id) => { const i = need(id); if (!i) return ""; const s = i.view.state.selection.main; return i.view.state.sliceDoc(s.from, s.to); };
+// pos: number | "start" | "end"
+API.setCursor = (id, pos) => {
+  const i = need(id); if (!i) return;
+  const n = i.view.state.doc.length;
+  const p = pos === "start" ? 0 : pos === "end" || pos == null ? n : Math.max(0, Math.min(n, pos | 0));
+  i.view.dispatch({ selection: { anchor: p }, effects: EditorView.scrollIntoView(p, { y: "nearest" }) });
+};
+API.onChange = (id, cb) => { const i = need(id); if (i) i.onChange = cb; };
+API.onPaste = (id, cb) => { const i = need(id); if (i) i.onPaste = cb; };
+API.onLink = (id, cb) => { const i = need(id); if (i) i.onLink = cb; };
+API.setNotes = (list) => { NOTES = list || []; };
+API.setPlaceholder = (id, text) => {
+  const i = need(id); if (!i) return;
+  i.placeholder = text ?? PLACEHOLDERS[i.lang];
+  i.view.dispatch({ effects: i.phComp.reconfigure(cmPlaceholder(i.placeholder)) });
+};
+API.setReadOnly = (id, on) => {
+  const i = need(id); if (!i) return;
+  i.readOnly = !!on;
+  i.view.dispatch({ effects: i.roComp.reconfigure(i.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []) });
+};
+API.hasGhost = (id) => !!need(id)?.view.state.field(ghostField, false)?.text;
+
+// Partial dictation text, gray, at the cursor. The anchor position is fixed by the first
+// call and follows document changes; "" clears it. Never touches the document.
+API.ghost = (id, text) => {
+  const i = need(id); if (!i) return;
+  const { state } = i.view;
+  text = String(text ?? "");
+  if (!text.trim()) { if (state.field(ghostField)) i.view.dispatch({ effects: setGhost.of(null) }); return; }
+  const cur = state.field(ghostField);
+  const pos = cur ? cur.pos : state.selection.main.head;
+  const [before, after] = ctxAt(state, pos);
+  const shown = smartText(before, after, text);
+  i.view.dispatch({ effects: [setGhost.of({ pos, text: shown }), EditorView.scrollIntoView(pos, { y: "nearest", yMargin: 40 })] });
+};
+
+// Final dictation text: inserted where the ghost was (or at the cursor) with smart spacing.
+API.commit = (id, text) => {
+  const i = need(id); if (!i) return;
+  const { state } = i.view;
+  const g = state.field(ghostField);
+  const pos = g ? g.pos : state.selection.main.head;
+  const [before, after] = ctxAt(state, pos);
+  const ins = smartText(before, after, text);
+  if (!ins) { if (g) i.view.dispatch({ effects: setGhost.of(null) }); return; }
+  const sel = state.selection.main;
+  const moveCursor = g ? sel.empty && sel.head === pos : true;
+  i.view.dispatch({
+    changes: { from: pos, insert: ins },
+    selection: moveCursor ? { anchor: pos + ins.length } : undefined,
+    effects: [setGhost.of(null), EditorView.scrollIntoView(pos + ins.length, { y: "nearest", yMargin: 40 })],
+    userEvent: "input.dictation",
+  });
+};
+
+// Top of each given line (1-based numbers) in px, relative to the top edge of the editor
+// element as it is shown right now (scrolling moves them). Lines past the end are clamped.
+API.lineTops = (id, lines) => {
+  const i = need(id); if (!i) return [];
+  const { view } = i;
+  const doc = view.state.doc;
+  const offset = view.documentTop - view.dom.getBoundingClientRect().top;
+  return (lines || []).map((n) => {
+    const line = doc.line(Math.max(1, Math.min(doc.lines, n | 0)));
+    return Math.round(view.lineBlockAt(line.from).top + offset);
+  });
+};
+// Calls cb() whenever line positions may have moved (edits, scroll, resize, reload).
+API.onGeometry = (id, cb) => { const i = need(id); if (i) i.geo.push(cb); };
+
+// Time margin (Bitácora): items = [[lineNumber, label], ...] drawn in the element `hostId`,
+// each label aligned with its line and following the editor's scroll.
+API.setMargin = (id, hostId, items) => {
+  const i = need(id); if (!i) return;
+  i.margin = { hostId, items: items || [] };
+  if (!i.marginHooked) {
+    i.marginHooked = true;
+    let raf = 0;
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawMargin(i); }); };
+    API.onGeometry(id, schedule);
+    i.view.scrollDOM.addEventListener("scroll", schedule, { passive: true });
+    if (window.ResizeObserver) new ResizeObserver(schedule).observe(i.view.dom);
+  }
+  drawMargin(i);
+};
+function drawMargin(i) {
+  const m = i.margin; if (!m) return;
+  const host = document.getElementById(m.hostId); if (!host) return;
+  const { view } = i;
+  const doc = view.state.doc;
+  const tops = API.lineTops(i.id, m.items.map((x) => x[0]));
+  const editorTop = view.dom.getBoundingClientRect().top;
+  const shift = editorTop - host.getBoundingClientRect().top;
+  // Height of the first visual row of each line (headings are taller than body text).
+  const rows = m.items.map((x) => {
+    const line = doc.line(Math.max(1, Math.min(doc.lines, x[0] | 0)));
+    const c = view.coordsAtPos(line.from, 1);
+    return c ? c.bottom - c.top : view.defaultLineHeight;
+  });
+  while (host.children.length > m.items.length) host.lastChild.remove();
+  while (host.children.length < m.items.length) { const d = document.createElement("div"); d.className = "m"; host.appendChild(d); }
+  m.items.forEach((it, k) => {
+    const el = host.children[k];
+    if (el.textContent !== it[1]) el.textContent = it[1];
+    const h = rows[k];
+    const line = doc.line(Math.max(1, Math.min(doc.lines, it[0] | 0)));
+    const c = view.coordsAtPos(line.from, 1);
+    const y = (c ? c.top - editorTop : tops[k]) + shift;
+    el.style.transform = `translateY(${Math.round(y)}px)`;
+    el.style.height = h + "px";
+    el.style.visibility = y < -h || y > host.clientHeight ? "hidden" : "";
+  });
+}
+
+// Registers name -> url and inserts ![[name]] at the cursor (on its own line).
+API.addMedia = (id, name, url) => {
+  const i = need(id); if (!i) return;
+  media.set(name, url); usedNames.add(name);
+  const head = i.view.state.selection.main.head;
+  const line = i.view.state.doc.lineAt(head);
+  API.insert(id, `${head > line.from ? "\n" : ""}![[${name}]]\n`);
+};
+// Register a name -> url without touching the document (e.g. after saving an attachment)
+API.registerMedia = (name, url) => { media.set(name, url); };
+
+API.smartText = smartText;
+window.NotasEditor = API;

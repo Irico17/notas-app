@@ -1,0 +1,18 @@
+name: Propuesta / Feature request
+description: Una idea para mejorar Notas / An idea to improve Notas
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema o necesidad / Problem or need
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta / Proposal
+    validations: { required: true }
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas / Alternatives considered

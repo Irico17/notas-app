@@ -1,0 +1,466 @@
+/* ==========================================================================
+   Notas - themes.css
+   Three themes x light/dark, selected on <html>:
+       <html data-theme="habitual|ficha|bitacora" data-appearance="light|dark">
+   Everything in app.css and in the editor bundle reads ONLY these variables.
+   Default (no attributes) = habitual light.
+
+   Token groups
+     surfaces   --bg --bg-side --bg-list --bg-editor --bg-elev --bg-input
+                --bg-hover --bg-selected
+     sidebar    --side-fg --side-fg-muted --side-fg-faint --side-hover
+                --side-selected --side-selected-fg --side-icon --side-border
+     text       --fg --fg-muted --fg-faint --fg-on-accent
+     accent     --accent --accent-fg (accent as TEXT) --accent-soft --rule
+     lines      --border --border-strong --focus-ring --selection --scrim
+     status     --danger --success
+     shape      --radius-sm --radius-md --radius-lg --radius-pill
+     shadows    --shadow-sm --shadow-md --shadow-pop --shadow-sheet
+     fonts      --font-ui --font-title --font-mono --title-weight
+     structure  --item-* --dest-* --chip-* --cardhead-display --when-display
+                --time-display --item-cols --margin-display --margin-w
+     editor     --ed-* (consumed by editor.js)
+   ========================================================================== */
+
+:root {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --font-mono: "Cascadia Code", "SF Mono", Consolas, Menlo, "DejaVu Sans Mono", monospace;
+  --font-title: var(--font-ui);
+  --title-weight: 650;
+
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --dur: 160ms;
+
+  /* structure knobs (themes override) */
+  --item-margin: 0 8px;
+  --item-pad: 10px 12px;
+  --item-radius: var(--radius-md);
+  --item-bg: transparent;
+  --item-border: 1px solid transparent;
+  --item-border-selected: 1px solid transparent;
+  --item-shadow-selected: none;
+  --item-divider: 1px solid var(--border);
+  --item-rule: transparent;
+  --item-rule-top: 26px;
+  --item-gap: 0px;
+  --item-cols: 1fr;
+  --time-display: none;
+  --cardhead-display: none;
+  --when-display: block;
+  --margin-display: none;
+  --margin-w: 0px;
+  --dest-bg: var(--bg-hover);
+  --dest-border: transparent;
+  --chip-bg: var(--accent-soft);
+  --chip-border: transparent;
+  --chip-fg: var(--accent-fg);
+  --group-transform: none;
+  --group-variant: normal;
+  --group-spacing: 0;
+  --group-font: var(--font-ui);
+  --group-weight: 600;
+  --group-fg: var(--fg-muted);
+  --list-title-size: 20px;
+  --page-title-size: 28px;
+  --content-mx: auto;
+
+  /* editor variables (see editor/src/theme.js) */
+  --ed-text: var(--fg);
+  --ed-muted: var(--fg-muted);
+  --ed-faint: var(--fg-faint);
+  --ed-accent: var(--accent);
+  --ed-accent-text: var(--accent-fg);
+  --ed-accent-soft: var(--accent-soft);
+  --ed-on-accent: var(--fg-on-accent);
+  --ed-border: var(--border);
+  --ed-selection: var(--selection);
+  --ed-ghost: var(--fg-faint);
+  --ed-danger: var(--danger);
+  --ed-font: var(--font-ui);
+  --ed-mono: var(--font-mono);
+  --ed-title-font: var(--font-title);
+  --ed-title-weight: var(--title-weight);
+  --ed-size: 15.5px;
+  --ed-line-height: 1.65;
+  --ed-lh: calc(var(--ed-size) * var(--ed-line-height));
+  --ed-line-width: 680px;
+  --ed-radius: var(--radius-md);
+  --ed-h1: 1.8em;
+  --ed-h2: 1.42em;
+  --ed-h3: 1.2em;
+  --ed-h4: 1.05em;
+  --ed-rule: transparent;
+  --ed-heading: var(--fg);
+  --ed-panel: var(--bg-elev);
+  --ed-callout-note: var(--accent);
+  --ed-callout-tip: var(--accent);
+  --ed-callout-success: var(--success);
+  --ed-callout-warning: var(--accent);
+  --ed-callout-danger: var(--danger);
+  --ed-callout-example: var(--fg-muted);
+  --ed-callout-quote: var(--fg-faint);
+}
+
+/* ---- code colors per appearance (shared by the three themes) ---- */
+:root, :root[data-appearance="light"] {
+  --ed-code-keyword: #7a3fb5;
+  --ed-code-string: #1d7438;
+  --ed-code-number: #a8430f;
+  --ed-code-comment: #66665f;
+  --ed-code-function: #1c5aa3;
+  --ed-code-type: #7f5300;
+  --ed-code-operator: #4c5a66;
+  --ed-code-attr: #7f5300;
+  --ed-code-tag: #b0302b;
+}
+:root[data-appearance="dark"] {
+  --ed-code-keyword: #c9a0f0;
+  --ed-code-string: #a9d9ab;
+  --ed-code-number: #f4a07f;
+  --ed-code-comment: #8e8e8e;
+  --ed-code-function: #8db4ff;
+  --ed-code-type: #f0c56a;
+  --ed-code-operator: #8fdcf2;
+  --ed-code-attr: #f0c56a;
+  --ed-code-tag: #f2868c;
+}
+
+/* ==========================================================================
+   1. HABITUAL - Apple Notes-like, amber accent
+   ========================================================================== */
+:root,
+:root[data-theme="habitual"][data-appearance="light"] {
+  color-scheme: light;
+  --bg: #f6f6f4;
+  --bg-side: #f6f6f4;
+  --bg-list: #fcfcfb;
+  --bg-editor: #ffffff;
+  --bg-elev: #ffffff;
+  --bg-input: #ececE8;
+  --bg-hover: #eeeeea;
+  --bg-selected: #fbeab8;
+  --side-fg: #2b2b28;
+  --side-fg-muted: #5f5f59;
+  --side-fg-faint: #6b6a65;
+  --side-hover: #eaeae5;
+  --side-selected: #e4e2d9;
+  --side-selected-fg: #1c1c1a;
+  --side-icon: #a77a05;
+  --side-border: #e3e3de;
+  --fg: #1c1c1a;
+  --fg-muted: #5f5f59;
+  --fg-faint: #6c6b66;
+  --fg-on-accent: #1c1c1a;
+  --accent: #c9951a;
+  --accent-fg: #84590a;
+  --accent-soft: #f6e4ae;
+  --rule: #c9951a;
+  --border: #e4e4df;
+  --border-strong: #cfcfc8;
+  --focus-ring: #8a5f00;
+  --selection: rgba(226, 179, 60, .38);
+  --scrim: rgba(28, 28, 26, .38);
+  --danger: #c0392b;
+  --success: #2e7d4f;
+  --shadow-sm: 0 1px 2px rgba(30, 28, 20, .08);
+  --shadow-md: 0 4px 14px -2px rgba(30, 28, 20, .12), 0 1px 3px rgba(30, 28, 20, .06);
+  --shadow-pop: 0 10px 28px -6px rgba(30, 28, 20, .22), 0 2px 6px rgba(30, 28, 20, .08);
+  --shadow-sheet: 0 24px 60px -12px rgba(30, 28, 20, .32), 0 3px 10px rgba(30, 28, 20, .1);
+  --scroll-thumb: #c9c8c0;
+  --ed-code-bg: #f3f3ef;
+  --ed-size: 15.5px;
+  --item-divider: 1px solid var(--border);
+  --item-gap: 0px;
+}
+:root[data-theme="habitual"][data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: #171717;
+  --bg-side: #171717;
+  --bg-list: #1e1e1e;
+  --bg-editor: #1e1e1e;
+  --bg-elev: #262626;
+  --bg-input: #2a2a2a;
+  --bg-hover: #2a2a2a;
+  --bg-selected: #4a3c12;
+  --side-fg: #d6d6d6;
+  --side-fg-muted: #a3a3a3;
+  --side-fg-faint: #8c8c8c;
+  --side-hover: #242424;
+  --side-selected: #2d2d2d;
+  --side-selected-fg: #f2f2f2;
+  --side-icon: #e2b33c;
+  --side-border: #262626;
+  --fg: #e9e9e9;
+  --fg-muted: #a8a8a8;
+  --fg-faint: #8c8c8c;
+  --fg-on-accent: #1a1608;
+  --accent: #e2b33c;
+  --accent-fg: #ecc765;
+  --accent-soft: #3a3220;
+  --rule: #e2b33c;
+  --border: #2c2c2c;
+  --border-strong: #3d3d3d;
+  --focus-ring: #ecc765;
+  --selection: rgba(226, 179, 60, .32);
+  --scrim: rgba(0, 0, 0, .55);
+  --danger: #f0786d;
+  --success: #6cc58c;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-md: 0 4px 14px -2px rgba(0, 0, 0, .5), 0 1px 3px rgba(0, 0, 0, .3);
+  --shadow-pop: 0 10px 28px -6px rgba(0, 0, 0, .65), 0 2px 6px rgba(0, 0, 0, .35);
+  --shadow-sheet: 0 24px 60px -12px rgba(0, 0, 0, .75), 0 3px 10px rgba(0, 0, 0, .4);
+  --scroll-thumb: #444444;
+  --ed-code-bg: #262626;
+}
+
+/* ==========================================================================
+   2. FICHA - index card: cream paper, navy ink, red rule, serif titles
+   ========================================================================== */
+:root[data-theme="ficha"] {
+  --font-title: Georgia, "Iowan Old Style", "Source Serif 4", "Source Serif Pro", "Palatino Linotype", serif;
+  --title-weight: 500;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --item-margin: 0 12px 8px;
+  --item-pad: 9px 12px 10px;
+  --item-radius: 3px;
+  --item-rule-top: 29px;
+  --item-divider: none;
+  --cardhead-display: flex;
+  --when-display: none;
+  --dest-bg: transparent;
+  --dest-border: var(--border-strong);
+  --chip-bg: transparent;
+  --chip-border: var(--border-strong);
+  --chip-fg: var(--fg-muted);
+  --group-transform: none;
+  --group-variant: small-caps;
+  --group-spacing: .05em;
+  --group-font: var(--font-title);
+  --group-weight: 500;
+  --list-title-size: 24px;
+  --page-title-size: 32px;
+  --ed-size: 16px;
+  --ed-h1: 2em;
+  --ed-h2: 1.5em;
+  --ed-h3: 1.25em;
+  --ed-line-width: 660px;
+}
+:root[data-theme="ficha"][data-appearance="light"] {
+  color-scheme: light;
+  --bg: #f3ede1;
+  --bg-side: #e8dfcc;
+  --bg-list: #efe7d7;
+  --bg-editor: #fffbf3;
+  --bg-elev: #fffaf0;
+  --bg-input: #fffaf0;
+  --bg-hover: #e0d5bd;
+  --bg-selected: #fffaf0;
+  --side-fg: #2b3551;
+  --side-fg-muted: #5d5442;
+  --side-fg-faint: #695e46;
+  --side-hover: #ddd2ba;
+  --side-selected: #1f2b44;
+  --side-selected-fg: #f6f0e3;
+  --side-icon: #1f2b44;
+  --side-border: #d8ccb3;
+  --fg: #1f2b44;
+  --fg-muted: #5d5442;
+  --fg-faint: #6b5f47;
+  --fg-on-accent: #fbf6ea;
+  --accent: #1f2b44;
+  --accent-fg: #2a4a8a;
+  --accent-soft: #e3e7ef;
+  --rule: #c0392b;
+  --border: #d8ccb3;
+  --border-strong: #c3b595;
+  --focus-ring: #2a4a8a;
+  --selection: rgba(76, 112, 186, .26);
+  --scrim: rgba(31, 43, 68, .4);
+  --danger: #b3302a;
+  --success: #2f6f4a;
+  --shadow-sm: 0 1px 1px rgba(60, 45, 20, .1);
+  --shadow-md: 0 3px 10px -2px rgba(60, 45, 20, .16), 0 1px 2px rgba(60, 45, 20, .08);
+  --shadow-pop: 0 10px 26px -6px rgba(60, 45, 20, .3), 0 2px 5px rgba(60, 45, 20, .12);
+  --shadow-sheet: 0 24px 56px -12px rgba(60, 45, 20, .4), 0 3px 8px rgba(60, 45, 20, .14);
+  --scroll-thumb: #c8bb9d;
+  --item-bg: #fffaf0;
+  --item-border: 1px solid #e1d6bf;
+  --item-border-selected: 1px solid #1f2b44;
+  --item-shadow-selected: 0 2px 0 #1f2b44;
+  --item-rule: #e9b3aa;
+  --ed-code-bg: #f3ecdc;
+  --ed-rule: #dbe5f1;
+  --ed-ghost: #7a8bb0;
+  --ed-accent: #1f2b44;
+}
+:root[data-theme="ficha"][data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: #1a1820;
+  --bg-side: #15141a;
+  --bg-list: #1b1a21;
+  --bg-editor: #221f24;
+  --bg-elev: #2a262b;
+  --bg-input: #2a262b;
+  --bg-hover: #2f2b35;
+  --bg-selected: #2a262b;
+  --side-fg: #e6dcc6;
+  --side-fg-muted: #b3a88f;
+  --side-fg-faint: #968c76;
+  --side-hover: #23212b;
+  --side-selected: #e8dcc0;
+  --side-selected-fg: #1d1b24;
+  --side-icon: #e8dcc0;
+  --side-border: #2a2832;
+  --fg: #efe6d2;
+  --fg-muted: #bcb199;
+  --fg-faint: #988e78;
+  --fg-on-accent: #1d1a1e;
+  --accent: #e8dcc0;
+  --accent-fg: #a9c0f0;
+  --accent-soft: #2c3248;
+  --rule: #b5493d;
+  --border: #38333a;
+  --border-strong: #4d464c;
+  --focus-ring: #a9c0f0;
+  --selection: rgba(143, 168, 226, .3);
+  --scrim: rgba(5, 4, 8, .6);
+  --danger: #ee7f72;
+  --success: #7bc796;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .45);
+  --shadow-md: 0 4px 14px -2px rgba(0, 0, 0, .55), 0 1px 3px rgba(0, 0, 0, .3);
+  --shadow-pop: 0 10px 28px -6px rgba(0, 0, 0, .7), 0 2px 6px rgba(0, 0, 0, .35);
+  --shadow-sheet: 0 24px 60px -12px rgba(0, 0, 0, .8), 0 3px 10px rgba(0, 0, 0, .4);
+  --scroll-thumb: #4b4550;
+  --item-bg: #2a262b;
+  --item-border: 1px solid #3a353b;
+  --item-border-selected: 1px solid #e8dcc0;
+  --item-shadow-selected: 0 2px 0 #e8dcc0;
+  --item-rule: #5a2f2f;
+  --ed-code-bg: #2b272d;
+  --ed-rule: #2f3552;
+  --ed-ghost: #8089a8;
+  --ed-accent: #e8dcc0;
+}
+
+/* ==========================================================================
+   3. BITACORA - lab notebook: deep green bar, white sheet, mono time margin
+   ========================================================================== */
+:root[data-theme="bitacora"] {
+  --title-weight: 650;
+  --item-margin: 0 8px;
+  --item-pad: 9px 10px;
+  --item-radius: 8px;
+  --item-divider: none;
+  --item-cols: 44px 1fr;
+  --time-display: block;
+  --when-display: block;
+  --margin-display: block;
+  --margin-w: 84px;
+  --content-mx: 0;
+  --ed-content-margin: 0;
+  --dest-bg: var(--accent-soft);
+  --chip-bg: var(--accent-soft);
+  --chip-fg: var(--accent-fg);
+  --group-fg: var(--accent-fg);
+  --group-weight: 600;
+  --list-title-size: 20px;
+  --page-title-size: 28px;
+  --ed-size: 15.5px;
+}
+:root[data-theme="bitacora"][data-appearance="light"] {
+  color-scheme: light;
+  --bg: #fbfbf8;
+  --bg-side: #173029;
+  --bg-list: #f4f6f3;
+  --bg-editor: #fbfbf8;
+  --bg-elev: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #e8efeb;
+  --bg-selected: #e1efe9;
+  --side-fg: #d9ebe4;
+  --side-fg-muted: #9dbdb0;
+  --side-fg-faint: #86a89a;
+  --side-hover: #1e3d34;
+  --side-selected: #24463c;
+  --side-selected-fg: #f1faf6;
+  --side-icon: #7fd1b6;
+  --side-border: #1e3d34;
+  --fg: #17201d;
+  --fg-muted: #55615c;
+  --fg-faint: #5f6b66;
+  --fg-on-accent: #ffffff;
+  --accent: #2c7a66;
+  --accent-fg: #1f6957;
+  --accent-soft: #e1efe9;
+  --rule: #2c7a66;
+  --border: #e1e6e3;
+  --border-strong: #cdd6d1;
+  --focus-ring: #1f6957;
+  --selection: rgba(44, 122, 102, .24);
+  --scrim: rgba(15, 26, 23, .42);
+  --danger: #b8372d;
+  --success: #2c7a66;
+  --shadow-sm: 0 1px 2px rgba(15, 40, 32, .1);
+  --shadow-md: 0 4px 14px -2px rgba(15, 40, 32, .14), 0 1px 3px rgba(15, 40, 32, .07);
+  --shadow-pop: 0 10px 28px -6px rgba(15, 40, 32, .26), 0 2px 6px rgba(15, 40, 32, .09);
+  --shadow-sheet: 0 24px 60px -12px rgba(15, 40, 32, .36), 0 3px 10px rgba(15, 40, 32, .1);
+  --scroll-thumb: #c3cec8;
+  --ed-code-bg: #f1f4f2;
+  --ed-ghost: #6fa392;
+}
+:root[data-theme="bitacora"][data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: #0b130f;
+  --bg-side: #12251f;
+  --bg-list: #0f1a16;
+  --bg-editor: #0b130f;
+  --bg-elev: #15231d;
+  --bg-input: #15231d;
+  --bg-hover: #16261f;
+  --bg-selected: #17332b;
+  --side-fg: #d3e6de;
+  --side-fg-muted: #98b8ab;
+  --side-fg-faint: #7f9e91;
+  --side-hover: #183229;
+  --side-selected: #1f4034;
+  --side-selected-fg: #eef9f4;
+  --side-icon: #6fcfb0;
+  --side-border: #1b3329;
+  --fg: #dcebe5;
+  --fg-muted: #9bb5ab;
+  --fg-faint: #7b968b;
+  --fg-on-accent: #06120e;
+  --accent: #46b595;
+  --accent-fg: #6fd0b2;
+  --accent-soft: #17332b;
+  --rule: #46b595;
+  --border: #1e2e28;
+  --border-strong: #2b4137;
+  --focus-ring: #6fd0b2;
+  --selection: rgba(70, 181, 149, .28);
+  --scrim: rgba(0, 0, 0, .6);
+  --danger: #ef7f72;
+  --success: #6fd0b2;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .5);
+  --shadow-md: 0 4px 14px -2px rgba(0, 0, 0, .6), 0 1px 3px rgba(0, 0, 0, .35);
+  --shadow-pop: 0 10px 28px -6px rgba(0, 0, 0, .75), 0 2px 6px rgba(0, 0, 0, .4);
+  --shadow-sheet: 0 24px 60px -12px rgba(0, 0, 0, .85), 0 3px 10px rgba(0, 0, 0, .45);
+  --scroll-thumb: #2d4339;
+  --ed-code-bg: #111e19;
+  --ed-ghost: #5f8c7d;
+}
+
+/* ---- theme preview swatches used by the settings panel (.theme-card) ---- */
+[data-swatch="habitual"] { --sw-side: #f6f6f4; --sw-list: #fcfcfb; --sw-page: #ffffff; --sw-accent: #c9951a; --sw-ink: #1c1c1a; }
+[data-swatch="ficha"]    { --sw-side: #e8dfcc; --sw-list: #efe7d7; --sw-page: #fffbf3; --sw-accent: #c0392b; --sw-ink: #1f2b44; }
+[data-swatch="bitacora"] { --sw-side: #173029; --sw-list: #f4f6f3; --sw-page: #fbfbf8; --sw-accent: #2c7a66; --sw-ink: #17201d; }
+:root[data-appearance="dark"] [data-swatch="habitual"] { --sw-side: #171717; --sw-list: #1e1e1e; --sw-page: #1e1e1e; --sw-accent: #e2b33c; --sw-ink: #e9e9e9; }
+:root[data-appearance="dark"] [data-swatch="ficha"]    { --sw-side: #15141a; --sw-list: #1b1a21; --sw-page: #221f24; --sw-accent: #b5493d; --sw-ink: #efe6d2; }
+:root[data-appearance="dark"] [data-swatch="bitacora"] { --sw-side: #12251f; --sw-list: #0f1a16; --sw-page: #0b130f; --sw-accent: #46b595; --sw-ink: #dcebe5; }

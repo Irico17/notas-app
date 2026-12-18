@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = ["crates/notas-core", "crates/notas-voice", "crates/notas-ai", "crates/notas-wasm", "apps/desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Irico17/notas-app"
+authors = ["Cristhofer Alegre"]
+
+[workspace.dependencies]
+notas-core = { path = "crates/notas-core" }
+notas-voice = { path = "crates/notas-voice" }
+notas-ai = { path = "crates/notas-ai" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+log = "0.4"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = 3
+
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

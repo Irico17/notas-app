@@ -1,0 +1,24 @@
+[package]
+name = "notas-core"
+description = "Shared core of Notas: composes, names and indexes plain Markdown notes (native + wasm32)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[features]
+default = []
+# Real disk operations (Vault, detect_vaults, Settings::load/save). Not available on wasm32.
+fs = ["dep:dirs", "dep:thiserror"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+unicode-normalization = "0.1"
+dirs = { version = "6", optional = true }
+thiserror = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="habitual" data-appearance="light">
+<head>
+<meta charset="utf-8">
+<title>NotasEditor - manual test</title>
+<link rel="stylesheet" href="../apps/desktop/assets/themes.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13.5px/1.4 var(--font-ui); background: var(--bg); color: var(--fg); display: flex; flex-direction: column; height: 100vh; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--border-strong); background: var(--bg-elev); }
+  .bar button, .bar select, .bar input { font: inherit; padding: 4px 10px; border-radius: var(--radius-md); border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--fg); cursor: pointer; }
+  .bar button:hover { background: var(--bg-hover); }
+  .bar .sep { width: 1px; background: var(--border-strong); margin: 0 4px; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
+  #ed { background: var(--bg-editor); min-height: 0; padding: 12px 28px 0; }
+  #ed .cm-editor { height: 100%; }
+  pre { margin: 0; padding: 12px; overflow: auto; border-left: 1px solid var(--border); background: var(--bg-list); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <select id="theme"><option>habitual</option><option>ficha</option><option>bitacora</option></select>
+  <select id="appearance"><option>light</option><option>dark</option></select>
+  <span class="sep"></span>
+  <button id="bGhost">ghost("…")</button>
+  <button id="bStream">simular dictado (parciales + final)</button>
+  <button id="bCommit">commit("hola de nuevo.")</button>
+  <button id="bClear">ghost("")</button>
+  <span class="sep"></span>
+  <button id="bMedia">addMedia (imagen)</button>
+  <button id="bAudio">addMedia (audio)</button>
+  <button id="bSel">selection()</button>
+  <button id="bRep">replaceSelection("**X**")</button>
+  <button id="bSet">set() demo</button>
+  <button id="bRO">toggle readOnly</button>
+</div>
+<main><div id="ed"></div><pre id="log">log…</pre></main>
+
+<script src="../apps/desktop/assets/editor.js"></script>
+<script>
+const log = (...a) => { const el = document.getElementById("log"); el.textContent = a.map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(" ") + "\n" + el.textContent.slice(0, 3000); };
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement;
+$("theme").onchange = (e) => root.dataset.theme = e.target.value;
+$("appearance").onchange = (e) => root.dataset.appearance = e.target.value;
+
+const svg = (label) => "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="110"><rect width="320" height="110" fill="#334"/><text x="14" y="60" fill="#fff" font-family="sans-serif" font-size="16">${label}</text></svg>`);
+// host hook: resolve ![[name]] -> url
+NotasEditor.resolveMedia = (name) => { log("resolveMedia", name); return /\.(png|jpe?g|gif|webp)$/i.test(name) ? svg(name) : null; };
+
+const SAMPLE = `---
+tags: [demo]
+---
+# Notas editor test
+
+Texto con **negrita**, *cursiva*, ~~tachado~~, \`código\` y un [enlace](https://example.com). Ctrl+clic abre enlaces ([[Otra nota]]).
+#etiqueta #otra/sub
+
+- [x] Tarea hecha (clic en la casilla)
+- [ ] Tarea pendiente
+- Lista normal
+
+\`\`\`js
+const x = (a, b) => a + b; // comentario
+\`\`\`
+
+\`\`\`rust
+fn main() { println!("hola {}", 42); }
+\`\`\`
+
+> [!warning] Cuidado
+> Un callout.
+
+![[ejemplo.png]]
+
+---
+
+Pega una imagen (Ctrl+V) o arrastra un archivo. Cursor al final: `;
+NotasEditor.mount("ed", { value: SAMPLE, lang: "es" });
+NotasEditor.onChange("ed", (v) => log("onChange", v.length + " chars"));
+NotasEditor.onPaste("ed", (p) => { log("onPaste", { name: p.name, dataUrl: p.dataUrl.slice(0, 40) + "…" }); });
+NotasEditor.onLink("ed", (l) => log("onLink", l));
+NotasEditor.setCursor("ed", "end");
+NotasEditor.focus("ed");
+
+let ro = false;
+$("bGhost").onclick = () => NotasEditor.ghost("ed", "esto es un parcial");
+$("bCommit").onclick = () => { NotasEditor.commit("ed", "hola de nuevo."); log("commit ->", NotasEditor.get("ed").slice(-40)); };
+$("bClear").onclick = () => NotasEditor.ghost("ed", "");
+$("bStream").onclick = () => {
+  const words = "esta es una prueba de dictado en vivo con el texto parcial".split(" ");
+  let i = 0;
+  const t = setInterval(() => {
+    i++;
+    if (i <= words.length) NotasEditor.ghost("ed", words.slice(0, i).join(" "));
+    else { clearInterval(t); NotasEditor.commit("ed", words.join(" ") + "."); }
+  }, 250);
+};
+$("bMedia").onclick = () => NotasEditor.addMedia("ed", "inline.png", svg("addMedia(inline.png)"));
+$("bAudio").onclick = () => NotasEditor.addMedia("ed", "nota de voz.webm", "");
+$("bSel").onclick = () => log("selection:", NotasEditor.selection("ed"));
+$("bRep").onclick = () => NotasEditor.replaceSelection("ed", "**X**");
+$("bSet").onclick = () => NotasEditor.set("ed", "# Reemplazado\n\nset() no dispara onChange.\n");
+$("bRO").onclick = () => { ro = !ro; NotasEditor.setReadOnly("ed", ro); log("readOnly", ro); };
+</script>
+</body>
+</html>

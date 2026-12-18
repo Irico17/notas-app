@@ -1,0 +1,15 @@
+/target
+node_modules/
+/apps/obsidian/main.js
+/apps/obsidian/pkg/
+/crates/notas-wasm/pkg/
+/dist/
+*.log
+.DS_Store
+# herramientas locales de desarrollo
+/.claude/
+/.impeccable/
+/models/
+/apps/desktop/ort-lib/
+*.dll
+*.dylib
