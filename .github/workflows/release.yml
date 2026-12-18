@@ -58,7 +58,7 @@ jobs:
           mkdir -p ort-dl apps/desktop/ort-lib
           curl -fsSL "$url" -o "ort-dl/$asset"
           case "$asset" in
-            *.zip) unzip -q "ort-dl/$asset" -d ort-dl/x; cp ort-dl/x/*/lib/onnxruntime.dll apps/desktop/ort-lib/ ;;
+            *.zip) 7z x -y -o"ort-dl/x" "ort-dl/$asset" > /dev/null; cp ort-dl/x/*/lib/onnxruntime.dll apps/desktop/ort-lib/ ;;
             *.tgz) tar -xzf "ort-dl/$asset" -C ort-dl; cp ort-dl/*/lib/libonnxruntime*.dylib apps/desktop/ort-lib/ ;;
           esac
           ls -la apps/desktop/ort-lib

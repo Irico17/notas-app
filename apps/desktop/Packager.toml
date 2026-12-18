@@ -45,7 +45,7 @@ resources = [
 
 [nsis]
 # Per-user install: no administrator rights needed.
-install-mode = "currentUser"
+installer-mode = "currentUser"
 display-language-selector = true
 languages = ["Spanish", "English"]
 
