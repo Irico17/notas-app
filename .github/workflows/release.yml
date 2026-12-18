@@ -33,14 +33,14 @@ jobs:
             ort_asset: onnxruntime-osx-arm64-@VER@.tgz
           # macOS Intel: Microsoft no publica ONNX Runtime 1.31 para x86_64-apple-darwin; no soportado en v0.1.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -107,7 +107,7 @@ jobs:
           mkdir -p dist
           find target/packager -maxdepth 2 \( -name '*.exe' -o -name '*.dmg' \) -exec cp {} dist/ \;
           ls -la dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.name }}
           path: dist/*
@@ -117,7 +117,7 @@ jobs:
     name: Obsidian plugin
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -133,7 +133,7 @@ jobs:
       - run: >
           wasm-bindgen --target web --out-dir crates/notas-wasm/pkg
           target/wasm32-unknown-unknown/release/notas_wasm.wasm
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -148,7 +148,7 @@ jobs:
           (cd dist && zip -r notas-obsidian-${{ github.ref_name }}.zip notas-obsidian)
           # Loose files too, as required by Obsidian community releases and BRAT.
           cp apps/obsidian/main.js apps/obsidian/manifest.json apps/obsidian/styles.css dist/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: obsidian-plugin
           path: |
@@ -163,7 +163,7 @@ jobs:
     needs: [desktop, obsidian]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
@@ -173,7 +173,7 @@ jobs:
           ls -la
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           draft: true
           generate_release_notes: true
