@@ -1912,6 +1912,7 @@ pub fn handle_event(state: AppState, ev: AppEvent) {
                 start_dictation(state);
             }
         }
+        AppEvent::Update(e) => crate::update::on_event(state, e),
         AppEvent::Quit => quit(state),
         AppEvent::TraySync => crate::sync::sync_all(state),
         AppEvent::SyncDue(folder) => crate::sync::run_sync(state, folder, false),

@@ -66,7 +66,7 @@ En macOS, `Ctrl` de los atajos internos corresponde a `⌘`.
 
 ## Privacidad
 
-Tus notas y tu audio no salen de tu equipo. La única excepción es la IA, si la activas: el texto que envías a una acción se manda a Anthropic (por la CLI de Claude Code o por la API con tu clave). Si conectas una carpeta a GitHub, solo esa carpeta se sube a ese repositorio (privado por defecto). No hay telemetría. Los modelos de voz se descargan una vez desde Hugging Face y el reconocimiento es 100 % local. Ver [NOTICE.md](NOTICE.md) y [SECURITY.md](SECURITY.md).
+Tus notas y tu audio no salen de tu equipo. La única excepción es la IA, si la activas: el texto que envías a una acción se manda a Anthropic (por la CLI de Claude Code o por la API con tu clave). Si conectas una carpeta a GitHub, solo esa carpeta se sube a ese repositorio (privado por defecto). No hay telemetría. Notas consulta a GitHub si hay una versión nueva (una sola petición `GET` a la API de releases, como máximo cada 24 horas, sin enviar datos tuyos; se desactiva en Ajustes › Acerca de › Buscar actualizaciones). Si hay una nueva, avisa con una tarjeta y un elemento en la bandeja; en Windows puede descargarla y verificar su SHA-256 antes de ejecutarla. Los modelos de voz se descargan una vez desde Hugging Face y el reconocimiento es 100 % local. Ver [NOTICE.md](NOTICE.md) y [SECURITY.md](SECURITY.md).
 
 ## Compilar desde el código fuente
 

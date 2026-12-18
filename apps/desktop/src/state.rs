@@ -226,6 +226,27 @@ pub struct CloneSheet {
     pub obsidian: Option<crate::obsidian::ObsidianApp>,
 }
 
+/// Result note of a manual update check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateNote {
+    UpToDate,
+    Failed,
+}
+
+/// Update notice state (see `update.rs`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct UpdateUi {
+    pub checking: bool,
+    /// A newer release exists.
+    pub available: Option<crate::update::Release>,
+    /// The banner was closed for this session (the tray item stays).
+    pub dismissed: bool,
+    /// Installer download in progress (done, total bytes).
+    pub download: Option<(u64, u64)>,
+    pub error: Option<String>,
+    pub note: Option<UpdateNote>,
+}
+
 /// Microphone test in settings.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MicTest {
@@ -306,6 +327,7 @@ pub struct AppState {
     pub clone_sheet: Signal<Option<CloneSheet>>,
     /// No vault was configured when the app started (fresh install): show the welcome card.
     pub first_run: Signal<bool>,
+    pub update: Signal<UpdateUi>,
 }
 
 impl AppState {

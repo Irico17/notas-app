@@ -12,6 +12,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Cambiado
 - Con `NOTAS_CONFIG_DIR` definido, el perfil de WebView2 se guarda en `<NOTAS_CONFIG_DIR>/webview` (una instancia de prueba ya no comparte perfil con la instalada).
+- Aviso de actualizaciones: Notas consulta `releases/latest` de GitHub (una petición, ~30 s después de abrir y como máximo cada 24 h; se desactiva en Ajustes › Acerca de) y, si hay una versión nueva, muestra una tarjeta («Ver novedades», «Descargar e instalar», «Omitir esta versión») y un elemento «Hay una actualización» en la bandeja. En Windows descarga el instalador, verifica su SHA-256 con `SHA256SUMS.txt` de la misma versión y lo ejecuta; en macOS/Linux abre la página de la versión. Botón «Buscar ahora» y hora de la última búsqueda. Sin telemetría.
 
 ## [0.2.0] - 2026-12-18
 
