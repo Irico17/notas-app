@@ -11,6 +11,7 @@ mod icons;
 mod instance;
 mod js;
 mod logging;
+mod obsidian;
 mod prefs;
 mod shell;
 mod state;
@@ -194,10 +195,15 @@ fn main() {
          <script>{EDITOR_JS}</script>"
     );
 
-    let data_dir = dirs::data_local_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("notas")
-        .join("webview");
+    // WebView2 profile: follows $NOTAS_CONFIG_DIR when set, so a test / portable instance
+    // never shares (and fights over) the installed app's profile.
+    let data_dir = match std::env::var_os("NOTAS_CONFIG_DIR").filter(|p| !p.is_empty()) {
+        Some(_) => prefs::config_dir().join("webview"),
+        None => dirs::data_local_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("notas")
+            .join("webview"),
+    };
     let mut cfg = Config::new()
         .with_window(window)
         .with_custom_head(head)

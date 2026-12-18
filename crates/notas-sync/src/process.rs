@@ -4,7 +4,8 @@ use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::error::{classify, Error, ErrorKind, Result};
@@ -13,6 +14,23 @@ use crate::error::{classify, Error, ErrorKind, Result};
 pub const LOCAL: Duration = Duration::from_secs(60);
 /// Network commands (fetch, push, gh repo create).
 pub const NETWORK: Duration = Duration::from_secs(180);
+/// `git clone` of a whole repository (large repos on slow links; it can be cancelled).
+pub const CLONE: Duration = Duration::from_secs(30 * 60);
+
+/// Live control of a long command: cancel flag and the last progress line git printed.
+pub struct Live<'a> {
+    pub cancel: &'a AtomicBool,
+    pub progress: &'a Mutex<String>,
+}
+
+/// Last non-empty `\r` / `\n` separated segment of `buf`.
+pub fn last_line(buf: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(buf)
+        .split(['\r', '\n'])
+        .map(str::trim)
+        .rfind(|l| !l.is_empty())
+        .map(str::to_string)
+}
 
 /// Output of a finished command.
 #[derive(Debug)]
@@ -116,6 +134,19 @@ pub fn run<S: AsRef<OsStr>>(
     envs: &[(String, String)],
     timeout: Duration,
 ) -> Result<Out> {
+    run_live(exe, args, cwd, envs, timeout, None)
+}
+
+/// [`run`] with an optional cancel flag (kills the process → [`ErrorKind::Cancelled`]) and
+/// live progress (stderr is read as it arrives).
+pub fn run_live<S: AsRef<OsStr>>(
+    exe: &Path,
+    args: &[S],
+    cwd: Option<&Path>,
+    envs: &[(String, String)],
+    timeout: Duration,
+    live: Option<Live<'_>>,
+) -> Result<Out> {
     let mut cmd = Command::new(exe);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -145,10 +176,26 @@ pub fn run<S: AsRef<OsStr>>(
         }
         b
     });
+    let progress: Option<std::sync::Arc<Mutex<Vec<u8>>>> = live
+        .as_ref()
+        .map(|_| std::sync::Arc::new(Mutex::new(Vec::new())));
+    let shared = progress.clone();
     let rerr = std::thread::spawn(move || {
         let mut b = Vec::new();
         if let Some(o) = err.as_mut() {
-            let _ = o.read_to_end(&mut b);
+            let mut chunk = [0u8; 4096];
+            loop {
+                match o.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        b.extend_from_slice(&chunk[..n]);
+                        if let Some(s) = &shared {
+                            let tail = &b[b.len().saturating_sub(512)..];
+                            *s.lock().unwrap_or_else(|e| e.into_inner()) = tail.to_vec();
+                        }
+                    }
+                }
+            }
         }
         b
     });
@@ -157,6 +204,19 @@ pub fn run<S: AsRef<OsStr>>(
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) => {
+                if let Some(l) = &live {
+                    if l.cancel.load(Ordering::Relaxed) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(Error::new(ErrorKind::Cancelled, "cancelled"));
+                    }
+                    if let Some(p) = &progress {
+                        let tail = p.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        if let Some(line) = last_line(&tail) {
+                            *l.progress.lock().unwrap_or_else(|e| e.into_inner()) = line;
+                        }
+                    }
+                }
                 if start.elapsed() >= timeout {
                     let _ = child.kill();
                     let _ = child.wait();

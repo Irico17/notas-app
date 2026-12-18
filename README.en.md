@@ -17,6 +17,7 @@ Quick notes for Windows and macOS: a global shortcut, a light window, and your n
 - **Live local dictation**: Parakeet TDT 0.6B v3 (int8) with ONNX Runtime and Silero VAD. Partial text appears while you speak and firms up when you pause. Works offline, 25 European languages with automatic detection.
 - Optional AI: improve, fix, summarize, extract tasks, title and tags, translate, ask. Providers: Claude Code CLI (your subscription) or Anthropic API (key in the OS keychain).
 - **GitHub sync** ("knowledge cloud"): connect a vault or a folder to a repository (create a new one, private by default, or use an existing one) and Notas commits, pulls and pushes every 5/15/30/60 min, on start or on demand. If a note changed on two computers both versions are kept; nothing is ever lost. Uses the system `git` and [GitHub CLI](https://cli.github.com) (or a token). See [docs/sync.md](docs/sync.md).
+- **Clone from GitHub**: on another computer (or a fresh install), bring your notes repository in one step, as a notes folder or as an Obsidian vault already registered, and it keeps syncing.
 - Three themes (**Habitual**, **Ficha**, **Bitácora**) in light and dark; Spanish and English UI.
 - Obsidian plugin sharing the Rust core compiled to WebAssembly.
 
@@ -61,7 +62,7 @@ On macOS, `Ctrl` in in-app shortcuts maps to `⌘`.
 
 **AI**: off by default. Enable it in Settings and choose Claude Code (needs the `claude` CLI installed and signed in) or an Anthropic API key.
 
-**Sync with GitHub**: right-click a vault in the sidebar (or a note → "Sync its folder…") and create a new repository or connect an existing one. The cloud icon next to the vault shows the state; Settings › Sync lists every synced folder and your account. Needs Git; creating repositories needs GitHub CLI with `gh auth login` or a fine-grained token.
+**Sync with GitHub**: right-click a vault in the sidebar (or a note → "Sync its folder…") and create a new repository or connect an existing one. The cloud icon next to the vault shows the state; Settings › Sync lists every synced folder and your account. On another computer use "Clone from GitHub…" in the sidebar. Needs Git; creating repositories needs GitHub CLI with `gh auth login` or a fine-grained token.
 
 ## Privacy
 

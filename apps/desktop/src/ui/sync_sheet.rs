@@ -159,6 +159,19 @@ pub fn SyncSheetView() -> Element {
                                             {tr(lang, "sync_never")}
                                         }
                                     }
+                                    if let Some((app, id)) = sheet.obsidian.clone().filter(|(a, id)| a.installed || id.is_some()) {
+                                        Row { label: tr(lang, "obsidian_label").to_string(),
+                                            span { class: "sync-inline sync-obsidian",
+                                                span { {tr(lang, if id.is_some() { "obsidian_is_vault" } else { "obsidian_not_vault" })} }
+                                                if app.installed {
+                                                    button { class: "btn btn-sm", onclick: move |_| sync::sheet_obsidian(state),
+                                                        Icon { name: "vault", class: "icon-sm" }
+                                                        {tr(lang, if id.is_some() { "obsidian_open" } else { "obsidian_register" })}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     if !fs.conflicts.is_empty() {
                                         Row { label: tr(lang, "sync_conflict_label").to_string(),
                                             span { class: "sync-conflicts", {fs.conflicts.join(", ")} }
@@ -389,6 +402,10 @@ pub fn AccountNote() -> Element {
                 button { class: "btn btn-sm", onclick: |_| system::open_url(GH_CLI_URL), {tr(lang, "sync_get_gh")} }
                 button { class: "btn btn-sm btn-ghost", onclick: move |_| {
                     sync::close_sheet(state);
+                    let mut c = state.clone_sheet;
+                    if c.peek().as_ref().is_some_and(|c| !c.running) {
+                        c.set(None);
+                    }
                     let mut s = state.settings_open;
                     s.set(Some(SettingsTab::Sync));
                 }, {tr(lang, "sync_use_token")} }

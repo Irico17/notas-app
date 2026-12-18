@@ -22,6 +22,8 @@ pub mod vault;
 
 #[cfg(feature = "fs")]
 pub mod fs;
+#[cfg(feature = "fs")]
+pub mod obsidian;
 
 pub use compose::{
     append_block, append_separator, apply_append, normalize_tags, plan_capture, render_template,
@@ -48,6 +50,11 @@ pub use vault::{daily_template_from_obsidian, layout_from_obsidian, parse_obsidi
 
 #[cfg(feature = "fs")]
 pub use fs::{atomic_write, config_dir, default_notes_dir, detect_vaults, Error, Result, Vault};
+#[cfg(feature = "fs")]
+pub use obsidian::{
+    ensure_obsidian_folder, obsidian_config_path, obsidian_path_uri, obsidian_vault_id,
+    obsidian_vault_uri, register_obsidian_vault, register_obsidian_vault_in, ObsidianVault,
+};
 
 /// Re-export so callers build [`Capture::at`] with the same chrono version.
 pub use chrono;

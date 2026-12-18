@@ -64,6 +64,22 @@ pub fn Sidebar() -> Element {
         .clone()
         .filter(|c| !same_dir(c, &own) && !vaults.iter().any(|v| same_dir(Path::new(&v.path), c)));
     let count_label = |n: usize| if n > 0 { n.to_string() } else { String::new() };
+    // Synced folders that are not listed otherwise (cloned as plain folders, for example).
+    let synced: Vec<PathBuf> = state
+        .settings
+        .read()
+        .sync
+        .iter()
+        .map(|t| PathBuf::from(&t.folder))
+        .filter(|p| {
+            !same_dir(p, &own)
+                && !current.as_deref().is_some_and(|c| same_dir(c, p))
+                && !vaults
+                    .iter()
+                    .any(|v| sync::within(&p.to_string_lossy(), &v.path))
+                && !sync::within(&p.to_string_lossy(), &own.to_string_lossy())
+        })
+        .collect();
 
     let view_item = move |v: View, icon: &'static str, key: &'static str, n: usize| {
         rsx! {
@@ -116,6 +132,24 @@ pub fn Sidebar() -> Element {
                     }
                 }
             }
+            for p in synced {
+                {
+                    let (p1, p2) = (p.clone(), p.clone());
+                    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+                    rsx! {
+                        button {
+                            key: "{p.display()}",
+                            class: "side-item",
+                            title: "{p.display()}",
+                            onclick: move |_| actions::open_vault(state, p1.clone()),
+                            oncontextmenu: move |e| { e.prevent_default(); sync::open_for_vault(state, p2.clone()); },
+                            span { class: "vault-dot", Icon { name: "folder" } }
+                            span { class: "side-label", "{name}" }
+                            SyncInd { path: p.clone() }
+                        }
+                    }
+                }
+            }
             button {
                 class: cls("side-item", &[(own_active, "is-active")]),
                 title: "{own.display()}",
@@ -131,6 +165,12 @@ pub fn Sidebar() -> Element {
                 onclick: move |_| actions::choose_folder(state),
                 span { class: "vault-dot", Icon { name: "folder-plus" } }
                 span { class: "side-label", {tr(lang, "choose_folder")} }
+            }
+            button {
+                class: "side-item side-item-muted",
+                onclick: move |_| sync::open_clone(state),
+                span { class: "vault-dot", Icon { name: "cloud-down" } }
+                span { class: "side-label", {tr(lang, "clone_side")} }
             }
             div { class: "side-title", {tr(lang, "views")} }
             {view_item(View::All, "notes", "view_all", counts.all)}

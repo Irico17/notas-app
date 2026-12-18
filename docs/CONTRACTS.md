@@ -32,6 +32,13 @@ pub fn note_meta(path: &str, content: &str, modified_ms: i64) -> NoteMeta;
 pub fn search(notes: &[NoteMeta], bodies: &dyn Fn(&str) -> Option<String>, query: &str) -> Vec<usize>; // indices ordered by relevance
 pub fn layout_from_obsidian(daily_notes_json: Option<&str>, app_json: Option<&str>, lang: Lang) -> VaultLayout;
 pub fn parse_obsidian_vaults(obsidian_json: &str) -> Vec<VaultInfo>;    // VaultInfo { path, name, open }
+// feature "fs", module obsidian (v0.3)
+pub fn obsidian_config_path() -> Option<PathBuf>;                     // $NOTAS_OBSIDIAN_CONFIG or <config>/obsidian/obsidian.json
+pub fn obsidian_vault_id(path: &Path) -> Option<String>;
+pub fn register_obsidian_vault(path: &Path) -> Result<ObsidianVault { id, added }>;   // keeps other keys, atomic, skips if listed
+pub fn register_obsidian_vault_in(config: &Path, path: &Path) -> Result<ObsidianVault>;
+pub fn ensure_obsidian_folder(path: &Path) -> Result<bool>;             // .obsidian/app.json = {} only when .obsidian/ is missing
+pub fn obsidian_vault_uri(id_or_name: &str) -> String; pub fn obsidian_path_uri(path: &Path) -> String;
 
 // feature "fs"
 pub struct Vault { pub root: PathBuf, pub layout: VaultLayout, pub lang: Lang }
@@ -47,8 +54,8 @@ impl Vault {
     pub fn save_attachment(&self, note_rel: &str, name: &str, bytes: &[u8]) -> Result<String>; // dedupe by hash; returns the name for ![[...]]
     pub fn attachment_path(&self, name: &str) -> Option<PathBuf>;
 }
-pub fn detect_vaults() -> Vec<VaultInfo>;          // %APPDATA%/obsidian/obsidian.json, ~/Library/Application Support/obsidian/obsidian.json
-pub fn default_notes_dir() -> PathBuf;             // Documents/Notas (when there is no Obsidian)
+pub fn detect_vaults() -> Vec<VaultInfo>;          // obsidian_config_path(): %APPDATA%/obsidian/obsidian.json, ~/Library/Application Support/obsidian/obsidian.json
+pub fn default_notes_dir() -> PathBuf;             // Documents/Notas (when there is no Obsidian); $NOTAS_NOTES_DIR overrides
 pub struct Settings { ... serde, Default }         // see settings.rs; load/save in config_dir()/notas/settings.json
 pub fn config_dir() -> PathBuf;
 ```
@@ -106,7 +113,7 @@ pub fn set_api_key(key: &str) -> Result<()>; pub fn has_api_key() -> bool; pub f
 ## notas-sync (desktop)
 
 Drives the system `git` CLI (and `gh` when logged in); blocking calls, run them off the UI thread.
-Every git process: no console window (`CREATE_NO_WINDOW`), timeout (60 s local, 180 s network),
+Every git process: no console window (`CREATE_NO_WINDOW`), timeout (60 s local, 180 s network, 30 min clone),
 `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `LC_ALL=C` (stderr is classified into kinds).
 
 ```rust
@@ -123,6 +130,11 @@ pub fn connect(folder: &Path, remote_url_or_owner_repo: &str) -> Result<SyncRepo
 pub struct SyncReport { pub committed: bool, pub pulled: u32, pub pushed: bool, pub conflicts: Vec<String> /* copies, folder-relative */ }
 pub fn sync(folder: &Path) -> Result<SyncReport>;
 pub fn disconnect(folder: &Path, remove_git: bool) -> Result<()>;   // removes our state file; .git only when remove_git
+pub fn clone_repo(remote_url_or_owner_repo: &str, parent: &Path, folder_name: &str) -> Result<PathBuf>;
+pub fn clone_repo_with(remote: &str, parent: &Path, folder_name: &str, ctl: &CloneControl) -> Result<PathBuf>;
+pub struct CloneControl;  // new(), cancel(), is_cancelled(), progress() -> Option<(ClonePhase, u8 /* % */)>
+pub enum ClonePhase { Preparing, Receiving, Resolving, CheckingOut }
+// helpers: repo_folder_name(remote), valid_folder_name(name), parse_progress(git_line)
 pub fn repo_list(limit: u32) -> Result<Vec<RemoteRepo { name_with_owner, private, updated_at }>>;  // gh, else REST + token
 pub fn set_github_token(t: &str) -> Result<String /* login */>; pub fn has_github_token() -> bool;
 pub fn delete_github_token() -> Result<()>; pub fn token_user() -> Option<String>;   // keyring "notas-app" / "github-token"
@@ -130,7 +142,7 @@ pub fn set_lang(Lang);                         // Display of errors, commit mess
 pub struct Error { pub kind: ErrorKind, pub detail: String }  // Error::message(lang) = friendly text
 pub enum ErrorKind { GitMissing, GhMissing, NotFolder, NotRepo, Nested(PathBuf), NestedBelow(PathBuf), NoRemote,
                      RemoteExists(String), Detached, InProgress, Busy, Auth, Offline, Timeout, RepoNotFound,
-                     NameTaken, BadRemote, BadToken, BadName, Other }
+                     NameTaken, BadRemote, BadToken, BadName, TargetNotEmpty(PathBuf), BadFolderName, Cancelled, Other }
 // helpers: web_url(remote), normalize_remote(input), file_web_url(web, branch, rel), suggest_repo_name(folder),
 // valid_repo_name(name), ensure_gitignore(folder), repo_below(folder), same_path, path_within, is_busy(folder), GITIGNORE
 ```
@@ -141,6 +153,10 @@ pub enum ErrorKind { GitMissing, GhMissing, NotFolder, NotRepo, Nested(PathBuf),
   rejected push). Conflicts: local version in place, remote one beside it as
   `<name> (conflicto YYYY-MM-DD HHmm).<ext>`, merge committed and pushed. Never rebases, never
   deletes data; detached HEAD / merge or rebase in progress are errors.
+- `clone_repo`: target `parent/folder_name` must not exist or be empty (`TargetNotEmpty`), `parent`
+  must exist (`NotFolder`) and not be inside a repo (`Nested`); `git clone --progress` with the
+  GitHub auth environment, 30-minute timeout, cancellable (`Cancelled`); any failure removes the
+  folder (or empties it when it existed). Writes `.git/notas-sync.json` on success.
 - `connect` initialises the repo if needed (rolled back if the connection fails), merges unrelated
   histories, and renames a fresh local branch to the remote's default branch.
 - The token is never passed in argv or remote URLs: only `GIT_CONFIG_COUNT/KEY/VALUE` →

@@ -589,11 +589,12 @@ fn walk(dir: &Path, prefix: &str, f: &mut dyn FnMut(&str, &Path)) -> Result<()> 
 
 /// Obsidian vaults from `obsidian.json` (`%APPDATA%\obsidian`, `~/Library/Application
 /// Support/obsidian`, `~/.config/obsidian`) whose folder still exists; open first, then recent.
+/// `$NOTAS_OBSIDIAN_CONFIG` overrides the file (see [`crate::obsidian::obsidian_config_path`]).
 pub fn detect_vaults() -> Vec<VaultInfo> {
-    let Some(cfg) = dirs::config_dir() else {
+    let Some(cfg) = crate::obsidian::obsidian_config_path() else {
         return Vec::new();
     };
-    let Ok(json) = fs::read_to_string(cfg.join("obsidian").join("obsidian.json")) else {
+    let Ok(json) = fs::read_to_string(cfg) else {
         return Vec::new();
     };
     parse_obsidian_vaults(&json)
@@ -603,7 +604,11 @@ pub fn detect_vaults() -> Vec<VaultInfo> {
 }
 
 /// Notes folder used when there is no Obsidian: `Documents/Notas` (home if no Documents).
+/// `$NOTAS_NOTES_DIR` overrides it (tests, portable use).
 pub fn default_notes_dir() -> PathBuf {
+    if let Some(p) = std::env::var_os("NOTAS_NOTES_DIR").filter(|p| !p.is_empty()) {
+        return PathBuf::from(p);
+    }
     dirs::document_dir()
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| PathBuf::from("."))

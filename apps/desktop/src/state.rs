@@ -194,6 +194,36 @@ pub struct SyncSheet {
     pub error: Option<(notas_sync::ErrorKind, String)>,
     /// Repositories of the account (for "Conectar"), once asked.
     pub repos: Option<Result<Vec<notas_sync::RemoteRepo>, String>>,
+    /// Obsidian on this computer and the folder's vault id there (read with the status).
+    pub obsidian: Option<(crate::obsidian::ObsidianApp, Option<String>)>,
+}
+
+/// The "Clonar desde GitHub" sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloneSheet {
+    /// URL or `owner/repo`.
+    pub remote: String,
+    /// Folder the clone goes into.
+    pub parent: String,
+    /// Name of the new folder.
+    pub name: String,
+    /// The user typed the name (else it follows the repository).
+    pub name_edited: bool,
+    /// "Bóveda de Obsidian" (else "Solo carpeta de notas").
+    pub as_obsidian: bool,
+    /// Open it in Obsidian when done.
+    pub open_obsidian: bool,
+    /// Sync interval in minutes (0 = manual).
+    pub interval: u32,
+    /// Make it the current vault in Notas.
+    pub open_here: bool,
+    pub running: bool,
+    pub progress: Option<(notas_sync::ClonePhase, u8)>,
+    pub error: Option<(notas_sync::ErrorKind, String)>,
+    pub repos: Option<Result<Vec<notas_sync::RemoteRepo>, String>>,
+    pub filter: String,
+    /// Obsidian on this computer (read when the sheet opens).
+    pub obsidian: Option<crate::obsidian::ObsidianApp>,
 }
 
 /// Microphone test in settings.
@@ -273,6 +303,9 @@ pub struct AppState {
     pub sync: Signal<std::collections::BTreeMap<String, FolderSync>>,
     pub sync_sheet: Signal<Option<SyncSheet>>,
     pub sync_account: Signal<Option<SyncAccount>>,
+    pub clone_sheet: Signal<Option<CloneSheet>>,
+    /// No vault was configured when the app started (fresh install): show the welcome card.
+    pub first_run: Signal<bool>,
 }
 
 impl AppState {

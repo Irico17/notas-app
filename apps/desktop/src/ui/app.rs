@@ -16,6 +16,7 @@ use crate::i18n::{tr, trf};
 use crate::state::*;
 use crate::system;
 use crate::tray;
+use crate::ui::clone_sheet::CloneSheetView;
 use crate::ui::cls;
 use crate::ui::editor_pane::EditorPane;
 use crate::ui::list::{ItemMenu, NoteList};
@@ -144,6 +145,8 @@ pub fn App() -> Element {
             sync: Signal::new(Default::default()),
             sync_sheet: Signal::new(None),
             sync_account: Signal::new(None),
+            clone_sheet: Signal::new(None),
+            first_run: Signal::new(boot.settings.vault.is_none()),
         }
     });
 
@@ -348,6 +351,9 @@ pub fn App() -> Element {
         }
         if state.sync_sheet.read().is_some() {
             SyncSheetView {}
+        }
+        if state.clone_sheet.read().is_some() {
+            CloneSheetView {}
         }
         Toasts {}
     }

@@ -33,6 +33,55 @@ follow you across computers and keep their full history.
 - **Disconnect** forgets the folder in Notas. The repository, its `.git/` and the remote are not
   touched.
 
+## En otra computadora (clone from GitHub)
+
+On a second computer, or right after installing Notas, bring an existing repository with
+**Clonar desde GitHub…**: in the sidebar under the vaults, on the welcome card of the first
+run, below an empty notes list, or in Settings › Sincronización. The sheet asks for:
+
+- **Repositorio**: a URL or `owner/repo`; with `gh` or a token the sheet lists your
+  repositories (searchable).
+- **Ubicación** (default: `Documents`) and **Nombre de la carpeta** (prefilled with the
+  repository name). The folder may already exist only if it is empty, and it cannot be inside
+  another Git repository.
+- **Usar como**: *Solo carpeta de notas*, or *Bóveda de Obsidian* (only when Obsidian is
+  installed): the folder gets a `.obsidian/app.json` (`{}`) if it has no `.obsidian/` yet and is
+  added to Obsidian's vault list; optionally *Abrir en Obsidian ahora*.
+- **Sincronizar automáticamente** (manual / 5 / 15 / 30 / 60 min, default 15) and **Abrir en
+  Notas** (default on: it becomes the current vault).
+
+`git clone --progress` runs without a console window and without prompts, with the same GitHub
+credentials as syncing (gh or token, environment only), a 30-minute limit and a **Cancelar**
+button; the sheet shows the phase and percentage. If the clone fails or is cancelled, the folder
+is removed (or emptied, if it existed before). Errors are explained in place (Git missing,
+not signed in / no access → `gh auth login` or a token, offline). On success the folder is added
+to the synced folders and a toast says how many notes arrived. A synced folder that Obsidian
+does not list also shows in the sidebar.
+
+### Obsidian's vault list
+
+Obsidian keeps its vaults in `obsidian.json` (`%APPDATA%\obsidian`, `~/Library/Application
+Support/obsidian`, `~/.config/obsidian`): `{"vaults": {"<16 hex id>": {"path": …, "ts": …}}, …}`.
+Notas adds an entry (random id, absolute path, timestamp) and keeps every other key (their order
+may change); a folder already listed (path compared without case on Windows/macOS) is left
+alone, the file is written atomically, and a file that is not valid JSON is never replaced.
+
+- Obsidian **closed**: the entry is read when Obsidian starts; *Abrir en Obsidian* uses
+  `obsidian://open?vault=<id>`.
+- Obsidian **open**: it keeps the list in memory and writes the file back later, so the entry can
+  be lost, and `obsidian://open?path=…` does **not** open folders it does not know yet (it shows
+  "Vault not found"; Obsidian's URI docs only describe paths inside known vaults, and forum
+  reports from 2026 confirm the error). Notas writes the entry anyway, opens Obsidian's vault
+  manager (`obsidian://choose-vault`) instead, and tells you to reopen Obsidian or use *Open
+  folder as vault*.
+
+Installed means `Obsidian.exe` in `%LOCALAPPDATA%\Programs\Obsidian` (or Program Files) or an
+`obsidian://` handler in the registry; `/Applications/Obsidian.app` on macOS; on Linux the usual
+binary, Snap, Flatpak or AppImage locations (best effort).
+
+For connected folders the sync sheet shows **Obsidian**: *Abrir en Obsidian* when the folder is
+a registered vault, *Registrar en Obsidian* otherwise.
+
 ## Conflict policy: nothing is ever lost
 
 When the same file changed on both sides, the merge is resolved like this:
@@ -81,3 +130,8 @@ your computer. The default `.gitignore` keeps out `.obsidian/workspace*.json`, `
 `settings.json` → `sync`: a list of
 `{ "folder": "<absolute path>", "interval_min": 15, "sync_on_start": true, "last_sync_ms": 0 }`
 (`interval_min: 0` = manual). Notas also keeps `last_sync_ms` in `.git/notas-sync.json`.
+
+Environment overrides (tests, portable use): `NOTAS_CONFIG_DIR` (settings, logs and, when set,
+the WebView2 profile), `NOTAS_OBSIDIAN_CONFIG` (path of `obsidian.json`), `NOTAS_NOTES_DIR`
+(the own notes folder, whose parent is the default clone location) and
+`NOTAS_OBSIDIAN_INSTALLED=0|1`.

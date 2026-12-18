@@ -507,3 +507,144 @@ fn conflict_names_are_unique() {
     let dot = conflict_name(t.path(), ".gitignore");
     assert!(dot.starts_with(".gitignore (confl"), "{dot}");
 }
+
+#[test]
+fn clone_then_sync_both_ways() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let a = clone(t.path(), &remote, "a");
+    write(&a.join("idea.md"), "# Idea\n");
+    write(&a.join("Proyectos/plan.md"), "plan\n");
+    push_from(&a, "first");
+
+    let parent = t.path().join("otra-pc");
+    std::fs::create_dir_all(&parent).unwrap();
+    let ctl = CloneControl::new();
+    let dir = clone_repo_with(&file_url(&remote), &parent, "Mis notas", &ctl).unwrap();
+    assert_eq!(dir, parent.join("Mis notas"));
+    assert_eq!(read(&dir.join("Proyectos/plan.md")), "plan\n");
+    let st = status(&dir);
+    assert!(st.connected() && st.last_sync.is_some(), "{st:?}");
+    assert_eq!(st.branch.as_deref(), Some("main"));
+
+    // The clone syncs like any connected folder.
+    write(&dir.join("nueva.md"), "desde la otra pc\n");
+    let rep = sync(&dir).unwrap();
+    assert!(rep.committed && rep.pushed);
+    assert!(remote_files(&remote).contains(&"nueva.md".to_string()));
+}
+
+#[test]
+fn clone_into_existing_empty_folder_but_not_a_full_one() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let a = clone(t.path(), &remote, "a");
+    write(&a.join("x.md"), "x\n");
+    push_from(&a, "x");
+
+    let empty = t.path().join("vacia");
+    std::fs::create_dir_all(&empty).unwrap();
+    clone_repo(&file_url(&remote), t.path(), "vacia").unwrap();
+    assert!(empty.join("x.md").is_file());
+
+    let full = t.path().join("llena");
+    write(&full.join("mia.md"), "mía\n");
+    let e = clone_repo(&file_url(&remote), t.path(), "llena").unwrap_err();
+    assert!(matches!(e.kind, ErrorKind::TargetNotEmpty(_)), "{e:?}");
+    assert_eq!(read(&full.join("mia.md")), "mía\n");
+}
+
+#[test]
+fn clone_failure_rolls_back() {
+    let t = tmp();
+    let missing = t.path().join("no-existe.git");
+    let e = clone_repo(&file_url(&missing), t.path(), "dest").unwrap_err();
+    assert!(
+        matches!(e.kind, ErrorKind::RepoNotFound | ErrorKind::Other),
+        "{e:?}"
+    );
+    assert!(!t.path().join("dest").exists());
+
+    // Existing empty folder: kept, still empty.
+    let keep = t.path().join("keep");
+    std::fs::create_dir_all(&keep).unwrap();
+    assert!(clone_repo(&file_url(&missing), t.path(), "keep").is_err());
+    assert!(keep.is_dir() && std::fs::read_dir(&keep).unwrap().next().is_none());
+}
+
+#[test]
+fn clone_checks_its_inputs() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let url = file_url(&remote);
+    for bad in ["", "a/b", "a\\b", "..", "x:y", "nota?"] {
+        let e = clone_repo(&url, t.path(), bad).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::BadFolderName, "{bad}");
+    }
+    let e = clone_repo(&url, &t.path().join("nope"), "x").unwrap_err();
+    assert_eq!(e.kind, ErrorKind::NotFolder);
+    assert_eq!(
+        clone_repo("", t.path(), "x").unwrap_err().kind,
+        ErrorKind::BadRemote
+    );
+    // Inside another repository: refused.
+    let a = clone(t.path(), &remote, "a");
+    let e = clone_repo(&url, &a, "dentro").unwrap_err();
+    assert!(matches!(e.kind, ErrorKind::Nested(_)), "{e:?}");
+    assert!(!a.join("dentro").exists());
+}
+
+#[test]
+fn clone_of_an_empty_remote() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let dir = clone_repo(&file_url(&remote), t.path(), "nueva").unwrap();
+    assert!(status(&dir).connected());
+    write(&dir.join("primera.md"), "hola\n");
+    let rep = sync(&dir).unwrap();
+    assert!(rep.pushed);
+    assert_eq!(remote_file(&remote, "primera.md"), "hola\n");
+}
+
+#[test]
+fn clone_can_be_cancelled() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let ctl = CloneControl::new();
+    ctl.cancel();
+    let e = clone_repo_with(&file_url(&remote), t.path(), "c", &ctl).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Cancelled);
+    assert!(!t.path().join("c").exists());
+}
+
+#[test]
+fn clone_helpers() {
+    assert_eq!(repo_folder_name("Irico17/notas"), "notas");
+    assert_eq!(
+        repo_folder_name("https://github.com/a/Mis-Notas.git/"),
+        "Mis-Notas"
+    );
+    assert_eq!(repo_folder_name("git@github.com:a/b.git"), "b");
+    assert_eq!(repo_folder_name("C:\\r\\vault.git"), "vault");
+    assert_eq!(
+        parse_progress("Receiving objects:  45% (450/1000), 1.20 MiB | 2.00 MiB/s"),
+        Some((ClonePhase::Receiving, 45))
+    );
+    assert_eq!(
+        parse_progress("remote: Compressing objects: 100% (3/3), done."),
+        Some((ClonePhase::Preparing, 100))
+    );
+    assert_eq!(
+        parse_progress("Resolving deltas:   7% (1/14)"),
+        Some((ClonePhase::Resolving, 7))
+    );
+    assert_eq!(
+        parse_progress("Updating files:  50% (5/10)"),
+        Some((ClonePhase::CheckingOut, 50))
+    );
+    assert_eq!(parse_progress("Cloning into 'x'..."), None);
+    assert_eq!(
+        process::last_line(b"a\r b 10%\r\n\r\n"),
+        Some("b 10%".into())
+    );
+}

@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dioxus::prelude::*;
@@ -394,6 +394,7 @@ pub fn open_sheet(state: AppState, vault: PathBuf, folder: PathBuf) {
         busy: Some(SheetBusy::Status),
         error: None,
         repos: None,
+        obsidian: None,
     }));
     let mut so = state.settings_open;
     so.set(None);
@@ -459,9 +460,20 @@ pub fn load_sheet_status(state: AppState) {
     };
     spawn_app(async move {
         let f = folder.clone();
-        let st = blocking(move || notas_sync::status(&f)).await;
+        let res = blocking(move || {
+            let st = notas_sync::status(&f);
+            let app = crate::obsidian::detect();
+            let id = notas_core::obsidian_vault_id(&f);
+            (st, (app, id))
+        })
+        .await;
+        let (st, obs) = match res {
+            Some((st, obs)) => (Some(st), Some(obs)),
+            None => (None, None),
+        };
         with_sheet(state, &folder, |sh| {
             sh.status = st;
+            sh.obsidian = obs;
             if sh.busy == Some(SheetBusy::Status) {
                 sh.busy = None;
             }
@@ -656,6 +668,302 @@ pub fn load_repos(state: AppState) {
             sh.repos = res.map(|r| r.map_err(|e| e.message(lang)));
         });
     });
+}
+
+/// "Abrir en Obsidian" / "Registrar en Obsidian" in the sheet of a connected folder.
+pub fn sheet_obsidian(state: AppState) {
+    let Some((folder, obs)) = state
+        .sync_sheet
+        .peek()
+        .as_ref()
+        .map(|s| (s.folder.clone(), s.obsidian.clone()))
+    else {
+        return;
+    };
+    if let Some((_, Some(id))) = &obs {
+        crate::obsidian::open(&folder, Some(id), false);
+        return;
+    }
+    spawn_app(async move {
+        let f = folder.clone();
+        let res = blocking(move || crate::obsidian::register(&f)).await;
+        let lang = state.lang();
+        match res {
+            Some(Ok(r)) => {
+                let key = if r.while_running {
+                    "obsidian_registered_running"
+                } else {
+                    "obsidian_registered"
+                };
+                actions::toast(state, ToastKind::Success, tr(lang, key), None);
+                refresh_vault_list(state);
+                load_sheet_status(state);
+            }
+            Some(Err(e)) => actions::toast(
+                state,
+                ToastKind::Error,
+                trf(lang, "obsidian_register_failed", &[&e]),
+                None,
+            ),
+            None => {}
+        }
+    });
+}
+
+/// Re-reads Obsidian's vault list for the sidebar.
+pub fn refresh_vault_list(state: AppState) {
+    spawn_app(async move {
+        if let Some(v) = blocking(notas_core::detect_vaults).await {
+            let mut s = state.vaults;
+            s.set(v);
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------------------
+// clone ("Clonar desde GitHub")
+
+/// The running clone (one at a time): its cancel flag and progress.
+static CLONE_CTL: Mutex<Option<Arc<notas_sync::CloneControl>>> = Mutex::new(None);
+
+/// Folder new clones go into by default: the parent of the default notes folder (Documents).
+pub fn default_clone_parent() -> PathBuf {
+    let own = notas_core::default_notes_dir();
+    own.parent().map(Path::to_path_buf).unwrap_or(own)
+}
+
+/// Opens the clone sheet (from the sidebar, the welcome card or Settings › Sincronización).
+pub fn open_clone(state: AppState) {
+    actions::close_popover(state);
+    let mut so = state.settings_open;
+    so.set(None);
+    let mut ss = state.sync_sheet;
+    ss.set(None);
+    let mut o = state.side_open;
+    o.set(false);
+    let mut c = state.clone_sheet;
+    if c.peek().as_ref().is_some_and(|c| c.running) {
+        return;
+    }
+    c.set(Some(CloneSheet {
+        remote: String::new(),
+        parent: default_clone_parent().to_string_lossy().into_owned(),
+        name: String::new(),
+        name_edited: false,
+        as_obsidian: false,
+        open_obsidian: false,
+        interval: 15,
+        open_here: true,
+        running: false,
+        progress: None,
+        error: None,
+        repos: None,
+        filter: String::new(),
+        obsidian: None,
+    }));
+    load_account(state);
+    spawn_app(async move {
+        if let Some(app) = blocking(crate::obsidian::detect).await {
+            let mut c = state.clone_sheet;
+            c.with_mut(|c| {
+                if let Some(c) = c.as_mut() {
+                    c.obsidian = Some(app);
+                }
+            });
+        }
+    });
+}
+
+pub fn close_clone(state: AppState) {
+    let mut c = state.clone_sheet;
+    if c.peek().as_ref().is_some_and(|c| c.running) {
+        return;
+    }
+    c.set(None);
+}
+
+/// Edits the clone sheet.
+pub fn edit_clone(state: AppState, f: impl FnOnce(&mut CloneSheet)) {
+    let mut c = state.clone_sheet;
+    c.with_mut(|c| {
+        if let Some(c) = c.as_mut() {
+            f(c);
+        }
+    });
+}
+
+/// Sets the repository; the folder name follows it until the user types one.
+pub fn set_clone_remote(state: AppState, remote: String) {
+    edit_clone(state, |c| {
+        if !c.name_edited {
+            c.name = notas_sync::repo_folder_name(&remote);
+        }
+        c.remote = remote;
+        c.error = None;
+    });
+}
+
+pub fn clone_pick_parent(state: AppState) {
+    let start = state
+        .clone_sheet
+        .peek()
+        .as_ref()
+        .map(|c| PathBuf::from(&c.parent))
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(default_clone_parent);
+    spawn_app(async move {
+        let picked = rfd::AsyncFileDialog::new()
+            .set_title(tr(state.lang(), "clone_pick_title"))
+            .set_directory(&start)
+            .pick_folder()
+            .await;
+        if let Some(h) = picked {
+            let p = h.path().to_string_lossy().into_owned();
+            edit_clone(state, |c| {
+                c.parent = p;
+                c.error = None;
+            });
+        }
+    });
+}
+
+pub fn clone_load_repos(state: AppState) {
+    spawn_app(async move {
+        let res = blocking(|| notas_sync::repo_list(100)).await;
+        let lang = state.lang();
+        edit_clone(state, |c| {
+            c.repos = res.map(|r| r.map_err(|e| e.message(lang)))
+        });
+    });
+}
+
+pub fn cancel_clone() {
+    if let Some(c) = CLONE_CTL.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        c.cancel();
+    }
+}
+
+/// What the clone task hands back to the UI.
+struct Cloned {
+    folder: PathBuf,
+    notes: usize,
+    obsidian: Option<Result<crate::obsidian::Registered, String>>,
+}
+
+pub fn start_clone(state: AppState) {
+    let Some(sheet) = state.clone_sheet.peek().clone() else {
+        return;
+    };
+    if sheet.running {
+        return;
+    }
+    let ctl = Arc::new(notas_sync::CloneControl::new());
+    *CLONE_CTL.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctl.clone());
+    edit_clone(state, |c| {
+        c.running = true;
+        c.error = None;
+        c.progress = None;
+    });
+    // Progress poller.
+    let poll = ctl.clone();
+    spawn_app(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let running = state.clone_sheet.peek().as_ref().is_some_and(|c| c.running);
+            if !running {
+                break;
+            }
+            let p = poll.progress();
+            if state
+                .clone_sheet
+                .peek()
+                .as_ref()
+                .is_some_and(|c| c.progress != p)
+            {
+                edit_clone(state, |c| c.progress = p);
+            }
+        }
+    });
+    let as_obsidian = sheet.as_obsidian && sheet.obsidian.is_some_and(|o| o.installed);
+    let lang = state.lang();
+    spawn_app(async move {
+        let (remote, parent, name) = (
+            sheet.remote.clone(),
+            sheet.parent.clone(),
+            sheet.name.clone(),
+        );
+        let res = blocking(move || -> Result<Cloned, notas_sync::Error> {
+            let folder =
+                notas_sync::clone_repo_with(&remote, Path::new(parent.trim()), &name, &ctl)?;
+            let obsidian = as_obsidian.then(|| crate::obsidian::register(&folder));
+            let notes = notas_core::Vault::open(&folder, lang)
+                .and_then(|v| v.note_paths())
+                .map(|p| p.len())
+                .unwrap_or(0);
+            Ok(Cloned {
+                folder,
+                notes,
+                obsidian,
+            })
+        })
+        .await;
+        *CLONE_CTL.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        match res {
+            Some(Ok(done)) => finish_clone(state, &sheet, done),
+            Some(Err(e)) => {
+                log::warn!("clone {}: {:?} {}", sheet.remote, e.kind, e.detail);
+                let text = e.message(state.lang());
+                edit_clone(state, |c| {
+                    c.running = false;
+                    c.progress = None;
+                    c.error = (e.kind != ErrorKind::Cancelled).then_some((e.kind, text));
+                });
+            }
+            None => edit_clone(state, |c| c.running = false),
+        }
+    });
+}
+
+fn finish_clone(state: AppState, sheet: &CloneSheet, done: Cloned) {
+    let lang = state.lang();
+    let f = done.folder.to_string_lossy().into_owned();
+    let now = now_ms();
+    let interval = sheet.interval;
+    state.update_settings(|s| {
+        s.upsert_sync_target(&f, |t| {
+            t.interval_min = interval;
+            t.sync_on_start = true;
+            t.last_sync_ms = now;
+        })
+    });
+    refresh_status(state, f.clone());
+    let mut c = state.clone_sheet;
+    c.set(None);
+    let mut fr = state.first_run;
+    fr.set(false);
+    if sheet.open_here {
+        actions::open_vault(state, done.folder.clone());
+    }
+    let mut text = trf(lang, "clone_done", &[&done.notes.to_string()]);
+    let mut kind = ToastKind::Success;
+    match &done.obsidian {
+        Some(Ok(r)) => {
+            refresh_vault_list(state);
+            if r.while_running {
+                text = format!("{text} {}", tr(lang, "obsidian_registered_running"));
+            }
+            if sheet.open_obsidian {
+                crate::obsidian::open(&done.folder, Some(&r.id), r.while_running);
+            }
+        }
+        Some(Err(e)) => {
+            kind = ToastKind::Error;
+            text = format!("{text} {}", trf(lang, "obsidian_register_failed", &[e]));
+        }
+        None => {}
+    }
+    log::info!("cloned {} into {f} ({} notes)", sheet.remote, done.notes);
+    actions::toast(state, kind, text, None);
 }
 
 /// "hace 5 min", "hoy, 14:05", "16 dic, 09:30".

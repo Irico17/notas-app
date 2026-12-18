@@ -68,6 +68,12 @@ pub enum ErrorKind {
     BadToken,
     /// The repository name is not valid on GitHub.
     BadName,
+    /// The destination folder of a clone exists and is not empty.
+    TargetNotEmpty(PathBuf),
+    /// The folder name for a clone is not valid (empty, separators, reserved characters).
+    BadFolderName,
+    /// The user cancelled the operation.
+    Cancelled,
     /// Anything else (detail has git's message).
     Other,
 }
@@ -192,6 +198,24 @@ impl Error {
                 "Nombre de repositorio no válido: usa letras, números, guiones, puntos o guiones bajos.",
                 "Invalid repository name: use letters, numbers, hyphens, dots or underscores.",
             ),
+            ErrorKind::TargetNotEmpty(p) => {
+                if es {
+                    format!(
+                        "Ya existe una carpeta con contenido en {}. Elige otro nombre u otra ubicación.",
+                        p.display()
+                    )
+                } else {
+                    format!(
+                        "A folder with content already exists at {}. Choose another name or location.",
+                        p.display()
+                    )
+                }
+            }
+            ErrorKind::BadFolderName => pick(
+                "Nombre de carpeta no válido: no uses / \\ : * ? \" < > | ni lo dejes vacío.",
+                "Invalid folder name: do not use / \\ : * ? \" < > | or leave it empty.",
+            ),
+            ErrorKind::Cancelled => pick("Operación cancelada.", "Operation cancelled."),
             ErrorKind::Other => {
                 let last = self
                     .detail

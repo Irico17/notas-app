@@ -151,6 +151,9 @@ pub fn NoteList() -> Element {
                 }
             }
             div { class: "list-scroll",
+                if (state.first_run)() && !no_vault && !searching {
+                    Welcome {}
+                }
                 if groups.is_empty() && (loading || no_vault) {
                     div { class: "skel", "aria-busy": "true", "aria-label": tr(lang, "loading_notes"),
                         for i in 0..6 {
@@ -244,6 +247,45 @@ fn EmptyList(searching: bool, view: View) -> Element {
                     Icon { name: "edit" }
                     {tr(lang, "new_note")}
                 }
+                if !(state.first_run)() {
+                    div { class: "empty-sub empty-elsewhere", {tr(lang, "empty_elsewhere")} }
+                    div { class: "empty-actions",
+                        button { class: "btn btn-sm", onclick: move |_| actions::choose_folder(state),
+                            Icon { name: "folder", class: "icon-sm" } {tr(lang, "choose_folder")} }
+                        button { class: "btn btn-sm", onclick: move |_| crate::sync::open_clone(state),
+                            Icon { name: "cloud-down", class: "icon-sm" } {tr(lang, "clone_from_github")} }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// First run: where the notes go, and the two ways to bring existing ones.
+#[component]
+fn Welcome() -> Element {
+    let state = use_app();
+    let lang = state.lang();
+    let root = state
+        .vault
+        .read()
+        .as_ref()
+        .map(|v| v.root.display().to_string())
+        .unwrap_or_default();
+    let dismiss = move |_| {
+        let mut f = state.first_run;
+        f.set(false);
+    };
+    rsx! {
+        section { class: "welcome", role: "region", "aria-label": tr(lang, "welcome_title"),
+            div { class: "welcome-title", {tr(lang, "welcome_title")} }
+            p { class: "welcome-text", title: "{root}", {trf(lang, "welcome_text", &[&root])} }
+            div { class: "welcome-actions",
+                button { class: "btn btn-sm btn-primary", onclick: move |_| crate::sync::open_clone(state),
+                    Icon { name: "cloud-down", class: "icon-sm" } {tr(lang, "clone_from_github")} }
+                button { class: "btn btn-sm", onclick: move |_| { let mut f = state.first_run; f.set(false); actions::choose_folder(state); },
+                    Icon { name: "folder", class: "icon-sm" } {tr(lang, "choose_folder")} }
+                button { class: "btn btn-sm btn-ghost", onclick: dismiss, {tr(lang, "welcome_dismiss")} }
             }
         }
     }

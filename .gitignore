@@ -13,3 +13,4 @@ node_modules/
 /apps/desktop/ort-lib/
 *.dll
 *.dylib
+/target-*/

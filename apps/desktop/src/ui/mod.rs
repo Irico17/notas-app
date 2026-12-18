@@ -1,6 +1,7 @@
 //! Components. The markup and class names follow `assets/preview.html` / `assets/app.css`.
 
 pub mod app;
+pub mod clone_sheet;
 pub mod editor_pane;
 pub mod list;
 pub mod settings;

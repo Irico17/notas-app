@@ -539,6 +539,10 @@ fn SyncTab() -> Element {
         if targets.is_empty() {
             p { class: "about-text", {tr(lang, "sync_none")} }
         }
+        div { class: "about-links",
+            button { class: "btn", onclick: move |_| crate::sync::open_clone(state),
+                Icon { name: "cloud-down", class: "icon-sm" } {tr(lang, "clone_from_github")} }
+        }
         for t in targets {
             {
                 let fs = map.get(&t.folder).cloned().unwrap_or_default();

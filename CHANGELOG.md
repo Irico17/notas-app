@@ -4,6 +4,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Añadido
+- «Clonar desde GitHub» (barra lateral, tarjeta de bienvenida del primer arranque, lista vacía y Ajustes › Sincronización): trae un repositorio de notas que ya tienes (URL, `usuario/repo` o la lista de tus repositorios), elige ubicación y nombre de carpeta, úsalo como carpeta de notas o como bóveda de Obsidian (la añade a `obsidian.json` y opcionalmente la abre en Obsidian), con sincronización automática y progreso cancelable. `notas-sync::clone_repo` deshace la carpeta si el clon falla.
+- Hoja de sincronización: «Abrir en Obsidian» / «Registrar en Obsidian» para carpetas conectadas.
+- Las carpetas sincronizadas que no son bóvedas de Obsidian aparecen en la barra lateral.
+- Variables para pruebas y uso portátil: `NOTAS_OBSIDIAN_CONFIG` (ruta de `obsidian.json`), `NOTAS_NOTES_DIR` (carpeta propia), `NOTAS_OBSIDIAN_INSTALLED=0|1`.
+
+### Cambiado
+- Con `NOTAS_CONFIG_DIR` definido, el perfil de WebView2 se guarda en `<NOTAS_CONFIG_DIR>/webview` (una instancia de prueba ya no comparte perfil con la instalada).
+
 ## [0.2.0] - 2026-12-18
 
 ### Añadido

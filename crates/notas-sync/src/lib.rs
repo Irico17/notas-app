@@ -11,6 +11,7 @@ mod process;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -21,7 +22,7 @@ pub use github::{
     set_github_token, suggest_repo_name, token_user, valid_repo_name, RemoteRepo,
 };
 
-use process::{Git, LOCAL, NETWORK};
+use process::{Git, CLONE, LOCAL, NETWORK};
 
 /// Last commit of the repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -928,31 +929,232 @@ pub fn sync(folder: &Path) -> Result<SyncReport> {
     sync_inner(&git, false)
 }
 
+/// Clears the read-only bit of every file below `p` (git marks object files read-only;
+/// Windows refuses to delete those).
+fn make_writable(p: &Path) {
+    if let Ok(rd) = std::fs::read_dir(p) {
+        for e in rd.flatten() {
+            let path = e.path();
+            if let Ok(m) = e.metadata() {
+                if m.is_dir() {
+                    make_writable(&path);
+                } else {
+                    let mut perm = m.permissions();
+                    #[allow(clippy::permissions_set_readonly_false)]
+                    perm.set_readonly(false);
+                    let _ = std::fs::set_permissions(&path, perm);
+                }
+            }
+        }
+    }
+}
+
 fn remove_git_dir(folder: &Path) -> std::io::Result<()> {
     let g = folder.join(".git");
     if !g.is_dir() {
         return Ok(());
     }
-    // Git marks object files read-only; Windows refuses to delete those.
-    fn writable(p: &Path) {
-        if let Ok(rd) = std::fs::read_dir(p) {
-            for e in rd.flatten() {
-                let path = e.path();
-                if let Ok(m) = e.metadata() {
-                    if m.is_dir() {
-                        writable(&path);
-                    } else {
-                        let mut perm = m.permissions();
-                        #[allow(clippy::permissions_set_readonly_false)]
-                        perm.set_readonly(false);
-                        let _ = std::fs::set_permissions(&path, perm);
-                    }
-                }
-            }
+    make_writable(&g);
+    std::fs::remove_dir_all(&g)
+}
+
+// ---------------------------------------------------------------------------------------
+// clone
+
+/// What a running clone is doing (parsed from git's progress output).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClonePhase {
+    /// Connecting / the server is counting and compressing objects.
+    Preparing,
+    /// Downloading objects.
+    Receiving,
+    /// Resolving deltas.
+    Resolving,
+    /// Writing the files of the working tree.
+    CheckingOut,
+}
+
+/// Cancel flag and live progress of [`clone_repo_with`] (share it with an `Arc`).
+#[derive(Debug, Default)]
+pub struct CloneControl {
+    cancel: AtomicBool,
+    line: Mutex<String>,
+}
+
+impl CloneControl {
+    /// New control (not cancelled, no progress yet).
+    pub fn new() -> CloneControl {
+        CloneControl::default()
+    }
+
+    /// Asks the clone to stop; it rolls back and returns [`ErrorKind::Cancelled`].
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// Cancel was asked.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    /// Current phase and percentage (0–100), once git reports some.
+    pub fn progress(&self) -> Option<(ClonePhase, u8)> {
+        parse_progress(&self.line.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
+/// `Receiving objects:  45% (450/1000), 1.2 MiB | 2 MiB/s` → `(Receiving, 45)`.
+pub fn parse_progress(line: &str) -> Option<(ClonePhase, u8)> {
+    let l = line.trim().trim_start_matches("remote:").trim();
+    let (what, rest) = l.split_once(':')?;
+    let what = what.to_ascii_lowercase();
+    let phase = if what.starts_with("receiving") {
+        ClonePhase::Receiving
+    } else if what.starts_with("resolving") {
+        ClonePhase::Resolving
+    } else if what.starts_with("updating files") || what.starts_with("checking out") {
+        ClonePhase::CheckingOut
+    } else if what.starts_with("counting")
+        || what.starts_with("compressing")
+        || what.starts_with("enumerating")
+        || what.starts_with("total")
+    {
+        ClonePhase::Preparing
+    } else {
+        return None;
+    };
+    let pct = rest
+        .split_whitespace()
+        .find_map(|w| w.strip_suffix('%'))
+        .and_then(|n| n.parse::<u8>().ok())
+        .unwrap_or(0)
+        .min(100);
+    Some((phase, pct))
+}
+
+/// Name for the clone's folder from a remote (`owner/repo`, URL or path): the repository name
+/// without `.git`.
+pub fn repo_folder_name(remote: &str) -> String {
+    let s = remote.trim().trim_end_matches(['/', '\\']);
+    let last = s.rsplit(['/', '\\', ':']).next().unwrap_or("");
+    last.strip_suffix(".git").unwrap_or(last).to_string()
+}
+
+/// Valid single folder name on every OS we support.
+pub fn valid_folder_name(name: &str) -> bool {
+    let n = name.trim();
+    !n.is_empty()
+        && n != "."
+        && n != ".."
+        && n.len() <= 200
+        && !n.ends_with('.')
+        && !n.chars().any(|c| {
+            c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        })
+}
+
+/// Clones `remote` (URL, path or `owner/repo`) into `parent/folder_name`; see
+/// [`clone_repo_with`].
+pub fn clone_repo(remote: &str, parent: &Path, folder_name: &str) -> Result<PathBuf> {
+    clone_repo_with(remote, parent, folder_name, &CloneControl::new())
+}
+
+/// Clones `remote` into `parent/folder_name` and returns that folder. The folder may exist only
+/// if it is empty ([`ErrorKind::TargetNotEmpty`] otherwise); `parent` must exist and not be
+/// inside another repository. GitHub auth as for sync; timeout 30 min; `ctl` can cancel it
+/// and shows progress. On any failure the folder is removed (or emptied, if it existed).
+pub fn clone_repo_with(
+    remote: &str,
+    parent: &Path,
+    folder_name: &str,
+    ctl: &CloneControl,
+) -> Result<PathBuf> {
+    let url = normalize_remote(remote)?;
+    let name = folder_name.trim();
+    if !valid_folder_name(name) {
+        return Err(Error::new(ErrorKind::BadFolderName, name.to_string()));
+    }
+    check_folder(parent)?;
+    let target = parent.join(name);
+    let existed = target.exists();
+    if existed {
+        let empty =
+            target.is_dir() && std::fs::read_dir(&target).is_ok_and(|mut rd| rd.next().is_none());
+        if !empty {
+            return Err(Error::new(ErrorKind::TargetNotEmpty(target.clone()), ""));
         }
     }
-    writable(&g);
-    std::fs::remove_dir_all(&g)
+    let git = Git::new(parent)?;
+    if let Some(top) = toplevel(&git) {
+        return Err(Error::new(ErrorKind::Nested(top), ""));
+    }
+    let _lock = FolderLock::take(&target)?;
+    let exe = process::git_path().ok_or_else(|| Error::new(ErrorKind::GitMissing, ""))?;
+    let target_s = target.to_string_lossy().into_owned();
+    let envs = github::auth_env();
+    let res = process::run_live(
+        exe,
+        &[
+            "-c",
+            "core.longpaths=true",
+            "clone",
+            "--progress",
+            "--",
+            &url,
+            &target_s,
+        ],
+        Some(parent),
+        &envs,
+        CLONE,
+        Some(process::Live {
+            cancel: &ctl.cancel,
+            progress: &ctl.line,
+        }),
+    )
+    .and_then(|out| {
+        if out.ok {
+            Ok(())
+        } else {
+            log::warn!("git clone failed: {}", out.stderr.trim());
+            Err(Error::new(error::classify(&out.stderr), out.stderr.trim()))
+        }
+    });
+    if let Err(e) = res {
+        rollback_clone(&target, existed);
+        return Err(e);
+    }
+    write_state(
+        &target,
+        &State {
+            last_sync_ms: Some(now_ms()),
+        },
+    );
+    Ok(target)
+}
+
+/// Removes what a failed clone left: the folder, or only its content when it existed before.
+fn rollback_clone(target: &Path, existed: bool) {
+    if !target.exists() {
+        return;
+    }
+    make_writable(target);
+    let r = if existed {
+        std::fs::read_dir(target).map(|rd| {
+            for e in rd.flatten() {
+                let p = e.path();
+                let _ = if p.is_dir() {
+                    std::fs::remove_dir_all(&p)
+                } else {
+                    std::fs::remove_file(&p)
+                };
+            }
+        })
+    } else {
+        std::fs::remove_dir_all(target)
+    };
+    if let Err(e) = r {
+        log::warn!("clone rollback {}: {e}", target.display());
+    }
 }
 
 /// Forgets Notas' sync state for `folder`. The repository (`.git/`) stays unless `remove_git`.
