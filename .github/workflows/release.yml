@@ -33,7 +33,7 @@ jobs:
             ort_asset: onnxruntime-osx-arm64-@VER@.tgz
           # macOS Intel: Microsoft no publica ONNX Runtime 1.31 para x86_64-apple-darwin; no soportado en v0.1.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -117,7 +117,7 @@ jobs:
     name: Obsidian plugin
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
