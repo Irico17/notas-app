@@ -213,6 +213,7 @@ static TABLE: &[(&str, &str, &str)] = &[
     ("sc_theme", "Cambiar de tema", "Switch theme"),
     ("sc_sidebar", "Mostrar u ocultar la barra lateral", "Show or hide the sidebar"),
     ("sc_task", "Convertir la línea en tarea", "Task on the line"),
+    ("sc_table", "Insertar una tabla", "Insert a table"),
     ("sc_esc", "Cerrar menús, detener dictado, ocultar", "Close menus, stop dictation, hide"),
     ("theme", "Tema", "Theme"),
     ("theme_habitual", "Lo habitual", "Habitual"),

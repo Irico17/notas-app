@@ -16,7 +16,7 @@ import { rust } from "@codemirror/lang-rust";
 import { css } from "@codemirror/lang-css";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
-import { livePreview, setMediaResolver } from "./livepreview.js";
+import { livePreview, tablePreview, insertTable, setMediaResolver } from "./livepreview.js";
 import { theme, highlight } from "./theme.js";
 
 const PLACEHOLDERS = {
@@ -244,6 +244,7 @@ function extensions(inst, opts) {
     markdown({ base: markdownLanguage, codeLanguages }),
     syntaxHighlighting(highlight),
     livePreview,
+    tablePreview,
     theme,
     ghostField,
     inst.phComp.of(cmPlaceholder(inst.placeholder)),
@@ -255,6 +256,7 @@ function extensions(inst, opts) {
       { key: "Mod-b", run: wrap("**") },
       { key: "Mod-i", run: wrap("*") },
       { key: "Mod-l", run: toggleTask },
+      { key: "Mod-Alt-t", run: insertTable },
       ...closeBracketsKeymap, ...completionKeymap, ...searchKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap,
     ]),
     EditorView.updateListener.of((u) => {
@@ -312,6 +314,7 @@ API.insert = (id, text) => {
   i.view.focus();
 };
 API.replaceSelection = API.insert;
+API.insertTable = (id) => { const i = need(id); if (i) { insertTable(i.view); i.view.focus(); } };
 API.selection = (id) => { const i = need(id); if (!i) return ""; const s = i.view.state.selection.main; return i.view.state.sliceDoc(s.from, s.to); };
 // pos: number | "start" | "end"
 API.setCursor = (id, pos) => {

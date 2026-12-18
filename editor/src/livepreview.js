@@ -2,6 +2,7 @@
 // cursor and renders the result (headings, bold, checkboxes, images, audio, links...).
 import { Decoration, ViewPlugin, WidgetType, EditorView } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
+import { StateField } from "@codemirror/state";
 
 const hide = Decoration.replace({});
 
@@ -345,3 +346,117 @@ export const livePreview = ViewPlugin.fromClass(
     provide: (p) => EditorView.atomicRanges.of((view) => view.plugin(p)?.atomic || Decoration.none),
   }
 );
+
+// ---------------------------------------------------------------------------
+// GFM tables: rendered as an HTML table while the cursor is outside; clicking a
+// cell puts the cursor on that row so the raw Markdown can be edited.
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+function inlineMd(s) {
+  const codes = [];
+  let t = escapeHtml(s).replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+  t = t
+    .replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, (_, a, b) => "<strong>" + (a || b) + "</strong>")
+    .replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>")
+    .replace(/~~([^~]+)~~/g, "<del>$1</del>")
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '<span class="cm-wikilink">$2</span>')
+    .replace(/\[\[([^\]]+)\]\]/g, '<span class="cm-wikilink">$1</span>')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<span class="cm-link-text">$1</span>');
+  return t.replace(/\u0000(\d+)\u0000/g, (_, i) => "<code>" + codes[+i] + "</code>");
+}
+function splitRow(line) {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  const cells = [];
+  let cur = "";
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "\\" && s[i + 1] === "|") { cur += "|"; i++; continue; }
+    if (s[i] === "|") { cells.push(cur.trim()); cur = ""; continue; }
+    cur += s[i];
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+class TableWidget extends WidgetType {
+  constructor(text, from) { super(); this.text = text; this.from = from; }
+  eq(o) { return o.text === this.text && o.from === this.from; }
+  toDOM(view) {
+    const lines = this.text.split("\n");
+    const align = splitRow(lines[1] || "").map((c) =>
+      /^:-+:$/.test(c) ? "center" : /-+:$/.test(c) ? "right" : /^:-+/.test(c) ? "left" : "");
+    const wrap = document.createElement("div");
+    wrap.className = "cm-table-wrap";
+    const table = document.createElement("table");
+    table.className = "cm-table";
+    const lineStarts = [];
+    let p = this.from;
+    for (const l of lines) { lineStarts.push(p); p += l.length + 1; }
+    lines.forEach((line, idx) => {
+      if (idx === 1) return;
+      const tr = document.createElement("tr");
+      splitRow(line).forEach((cell, ci) => {
+        const td = document.createElement(idx === 0 ? "th" : "td");
+        if (align[ci]) td.style.textAlign = align[ci];
+        td.innerHTML = inlineMd(cell);
+        tr.appendChild(td);
+      });
+      tr.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        const at = lineStarts[idx] + Math.max(0, line.indexOf("|") + 2);
+        view.dispatch({ selection: { anchor: Math.min(at, lineStarts[idx] + line.length) } });
+        view.focus();
+      });
+      (idx === 0 ? (table.tHead || table.createTHead()) : (table.tBodies[0] || table.createTBody())).appendChild(tr);
+    });
+    wrap.appendChild(table);
+    return wrap;
+  }
+  ignoreEvent() { return false; }
+}
+
+function buildTables(state) {
+  const decos = [];
+  const sel = state.selection.ranges;
+  syntaxTree(state).iterate({
+    enter: (node) => {
+      if (node.name !== "Table") return;
+      const from = state.doc.lineAt(node.from).from, to = state.doc.lineAt(node.to).to;
+      if (sel.some((r) => r.to >= from && r.from <= to)) {
+        // editing: monospace so the columns line up
+        for (let l = state.doc.lineAt(from).number, e = state.doc.lineAt(to).number; l <= e; l++)
+          decos.push(Decoration.line({ class: "cm-table-raw" }).range(state.doc.line(l).from));
+        return false;
+      }
+      const text = state.sliceDoc(from, to);
+      if (text.split("\n").length < 2) return false;
+      decos.push(Decoration.replace({ widget: new TableWidget(text, from), block: true }).range(from, to));
+      return false;
+    },
+  });
+  return Decoration.set(decos, true);
+}
+
+export const tablePreview = StateField.define({
+  create: (state) => buildTables(state),
+  update: (deco, tr) =>
+    tr.docChanged || tr.selection || syntaxTree(tr.startState) !== syntaxTree(tr.state) ? buildTables(tr.state) : deco,
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+// Inserts an empty 3-column table at the cursor (Mod-Alt-t).
+export function insertTable(view) {
+  if (view.state.readOnly) return false;
+  const { from } = view.state.selection.main;
+  const line = view.state.doc.lineAt(from);
+  const pre = line.text.trim() ? "\n\n" : "";
+  const tpl = "| Columna 1 | Columna 2 | Columna 3 |\n| --- | --- | --- |\n|  |  |  |\n";
+  const at = line.text.trim() ? line.to : line.from;
+  const insert = pre + tpl;
+  const cursor = at + pre.length + 2;
+  view.dispatch({ changes: { from: at, insert }, selection: { anchor: cursor, head: cursor + 9 } });
+  return true;
+}
