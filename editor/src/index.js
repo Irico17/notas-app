@@ -305,7 +305,9 @@ API.set = (id, value) => {
   const i = need(id); if (!i) return;
   const text = value == null ? "" : String(value);
   i.view.setState(i.mk(text));
-  i.view.dispatch({ selection: { anchor: text.length }, effects: EditorView.scrollIntoView(text.length) });
+  // CodeMirror normalizes CRLF, so the document can be shorter than `text`.
+  const end = i.view.state.doc.length;
+  i.view.dispatch({ selection: { anchor: end }, effects: EditorView.scrollIntoView(end) });
   for (const cb of i.geo) cb();
 };
 // Replaces the document silently but keeps the cursor/selection where it was (clamped):
@@ -316,7 +318,7 @@ API.reload = (id, value) => {
   const sel = i.view.state.selection.main;
   const top = i.view.scrollDOM.scrollTop;
   i.view.setState(i.mk(text));
-  const clamp = (p) => Math.max(0, Math.min(text.length, p));
+  const clamp = (p) => Math.max(0, Math.min(i.view.state.doc.length, p));
   i.view.dispatch({ selection: { anchor: clamp(sel.anchor), head: clamp(sel.head) } });
   i.view.scrollDOM.scrollTop = top;
   for (const cb of i.geo) cb();
@@ -329,7 +331,7 @@ API.replaceDoc = (id, value) => {
   const st = i.view.state;
   if (st.doc.toString() === text) return;
   i.view.dispatch({ changes: { from: 0, to: st.doc.length, insert: text },
-                    selection: { anchor: Math.min(st.selection.main.head, text.length) }, userEvent: "input.replace" });
+                    selection: { anchor: Math.min(st.selection.main.head, st.toText(text).length) }, userEvent: "input.replace" });
 };
 API.insert = (id, text) => {
   const i = need(id); if (!i) return;
