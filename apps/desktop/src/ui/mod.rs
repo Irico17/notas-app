@@ -5,6 +5,7 @@ pub mod editor_pane;
 pub mod list;
 pub mod settings;
 pub mod sidebar;
+pub mod sync_sheet;
 pub mod toast;
 
 /// `base` plus each class whose flag is set.

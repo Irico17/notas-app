@@ -259,8 +259,9 @@ pub fn ItemMenu(path: String, x: f64, y: f64) -> Element {
         .is_some_and(|k| state.settings.read().is_pinned(&k, &path));
     let is_obsidian = state.vault.read().as_ref().is_some_and(|v| v.is_obsidian());
     let (p1, p2, p3, p4) = (path.clone(), path.clone(), path.clone(), path.clone());
+    let p5 = path.clone();
     // Keep the menu inside the window.
-    let style = format!("position:fixed; left:min({x}px, calc(100vw - 230px)); top:min({y}px, calc(100vh - 190px));");
+    let style = format!("position:fixed; left:min({x}px, calc(100vw - 230px)); top:min({y}px, calc(100vh - 230px));");
     rsx! {
         div { class: "pop", role: "menu", style: "{style}",
             button { class: "pop-item", onclick: move |_| actions::toggle_pin(state, p1.clone()),
@@ -276,6 +277,10 @@ pub fn ItemMenu(path: String, x: f64, y: f64) -> Element {
             button { class: "pop-item", onclick: move |_| actions::reveal_note(state, p3.clone()),
                 Icon { name: "reveal" }
                 {tr(lang, "reveal")}
+            }
+            button { class: "pop-item", onclick: move |_| crate::sync::open_for_note(state, p5.clone()),
+                Icon { name: "cloud" }
+                {tr(lang, "sync_note_folder")}
             }
             div { class: "pop-sep" }
             button { class: "pop-item is-danger", onclick: move |_| actions::trash_note(state, p4.clone()),

@@ -16,6 +16,7 @@ Notas rápidas para Windows y macOS: un atajo global, una ventana ligera y tu no
 - Editor Markdown (CodeMirror 6) con vista previa en vivo y autoguardado; imágenes y audio pegados se guardan como adjuntos.
 - **Dictado local en vivo**: Parakeet TDT 0.6B v3 (int8) con ONNX Runtime y Silero VAD. El texto parcial aparece mientras hablas y se confirma al callar. Funciona sin internet, 25 idiomas europeos con detección automática.
 - IA opcional: mejorar, corregir, resumir, extraer tareas, título y etiquetas, traducir, preguntar. Proveedores: CLI de Claude Code (tu suscripción) o API de Anthropic (clave en el llavero del sistema).
+- **Sincronización con GitHub** ("nube de conocimiento"): conecta una bóveda o una carpeta a un repositorio (crea uno nuevo, privado por defecto, o usa uno existente) y Notas hace commit, pull y push cada 5/15/30/60 min, al abrir o cuando quieras. Si una nota cambió en dos equipos se guardan las dos versiones; nunca se pierde nada. Usa el `git` del sistema y [GitHub CLI](https://cli.github.com) (o un token). Ver [docs/sync.md](docs/sync.md).
 - Tres temas (**Habitual**, **Ficha**, **Bitácora**) en claro y oscuro; interfaz en español e inglés.
 - Plugin de Obsidian que comparte el núcleo en Rust compilado a WebAssembly.
 
@@ -58,11 +59,13 @@ En macOS, `Ctrl` de los atajos internos corresponde a `⌘`.
 
 **Dictado**: la primera vez, Notas descarga los modelos (~670 MB: Parakeet más Silero VAD) a su carpeta de datos, con verificación SHA-256. Después funciona sin conexión.
 
+**Sincronizar con GitHub**: haz clic derecho en una bóveda de la barra lateral (o en una nota → «Sincronizar su carpeta…») y elige crear un repositorio nuevo o conectar uno existente. El icono de nube junto a la bóveda indica el estado; en Ajustes › Sincronización ves todas las carpetas y tu cuenta. Requiere Git; para crear repositorios, GitHub CLI con `gh auth login` o un token fine-grained.
+
 **IA**: desactivada por defecto. Actívala en Ajustes y elige Claude Code (requiere la CLI `claude` instalada e iniciada) o una clave de la API de Anthropic.
 
 ## Privacidad
 
-Tus notas y tu audio no salen de tu equipo. La única excepción es la IA, si la activas: el texto que envías a una acción se manda a Anthropic (por la CLI de Claude Code o por la API con tu clave). No hay telemetría. Los modelos de voz se descargan una vez desde Hugging Face y el reconocimiento es 100 % local. Ver [NOTICE.md](NOTICE.md) y [SECURITY.md](SECURITY.md).
+Tus notas y tu audio no salen de tu equipo. La única excepción es la IA, si la activas: el texto que envías a una acción se manda a Anthropic (por la CLI de Claude Code o por la API con tu clave). Si conectas una carpeta a GitHub, solo esa carpeta se sube a ese repositorio (privado por defecto). No hay telemetría. Los modelos de voz se descargan una vez desde Hugging Face y el reconocimiento es 100 % local. Ver [NOTICE.md](NOTICE.md) y [SECURITY.md](SECURITY.md).
 
 ## Compilar desde el código fuente
 
@@ -89,6 +92,7 @@ notas-app/
 │  ├─ notas-core/    núcleo compartido (Rust puro; nativo y wasm32): modelo, rutas, composición, búsqueda, bóvedas
 │  ├─ notas-voice/   dictado local: cpal -> VAD (Silero) -> Parakeet TDT (ONNX Runtime)
 │  ├─ notas-ai/      Claude Code CLI o API de Anthropic
+│  ├─ notas-sync/    sincronización con GitHub usando el `git` (y `gh`) del sistema
 │  └─ notas-wasm/    wasm-bindgen sobre notas-core (para el plugin)
 ├─ editor/           CodeMirror 6 -> apps/desktop/assets/editor.js
 ├─ apps/

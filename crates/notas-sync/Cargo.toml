@@ -1,0 +1,28 @@
+[package]
+name = "notas-sync"
+description = "Notas: keeps note folders in sync with GitHub through the system git CLI (desktop only)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+notas-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+log = { workspace = true }
+base64 = "0.22"
+ureq = { version = "2", default-features = false, features = ["native-tls"] }
+native-tls = "0.2"
+keyring = { version = "3", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
+
+[dev-dependencies]
+tempfile = "3"

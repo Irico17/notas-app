@@ -14,6 +14,7 @@ mod logging;
 mod prefs;
 mod shell;
 mod state;
+mod sync;
 mod system;
 mod tray;
 mod ui;
@@ -215,6 +216,8 @@ fn main() {
         cfg = cfg.with_menu(None);
     }
 
+    sync::set_targets(settings.sync.clone());
+    sync::start_scheduler();
     let _ = BOOT.set(Boot {
         settings,
         system_dark,

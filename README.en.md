@@ -16,6 +16,7 @@ Quick notes for Windows and macOS: a global shortcut, a light window, and your n
 - Markdown editor (CodeMirror 6) with live preview and autosave; pasted images and audio are saved as attachments.
 - **Live local dictation**: Parakeet TDT 0.6B v3 (int8) with ONNX Runtime and Silero VAD. Partial text appears while you speak and firms up when you pause. Works offline, 25 European languages with automatic detection.
 - Optional AI: improve, fix, summarize, extract tasks, title and tags, translate, ask. Providers: Claude Code CLI (your subscription) or Anthropic API (key in the OS keychain).
+- **GitHub sync** ("knowledge cloud"): connect a vault or a folder to a repository (create a new one, private by default, or use an existing one) and Notas commits, pulls and pushes every 5/15/30/60 min, on start or on demand. If a note changed on two computers both versions are kept; nothing is ever lost. Uses the system `git` and [GitHub CLI](https://cli.github.com) (or a token). See [docs/sync.md](docs/sync.md).
 - Three themes (**Habitual**, **Ficha**, **Bitácora**) in light and dark; Spanish and English UI.
 - Obsidian plugin sharing the Rust core compiled to WebAssembly.
 
@@ -60,9 +61,11 @@ On macOS, `Ctrl` in in-app shortcuts maps to `⌘`.
 
 **AI**: off by default. Enable it in Settings and choose Claude Code (needs the `claude` CLI installed and signed in) or an Anthropic API key.
 
+**Sync with GitHub**: right-click a vault in the sidebar (or a note → "Sync its folder…") and create a new repository or connect an existing one. The cloud icon next to the vault shows the state; Settings › Sync lists every synced folder and your account. Needs Git; creating repositories needs GitHub CLI with `gh auth login` or a fine-grained token.
+
 ## Privacy
 
-Your notes and audio never leave your machine. The only exception is AI, if you enable it: the text you send to an action goes to Anthropic (through the Claude Code CLI or the API with your key). There is no telemetry. Voice models are downloaded once from Hugging Face and recognition is 100% local. See [NOTICE.md](NOTICE.md) and [SECURITY.md](SECURITY.md).
+Your notes and audio never leave your machine. The only exception is AI, if you enable it: the text you send to an action goes to Anthropic (through the Claude Code CLI or the API with your key). If you connect a folder to GitHub, only that folder is pushed to that repository (private by default). There is no telemetry. Voice models are downloaded once from Hugging Face and recognition is 100% local. See [NOTICE.md](NOTICE.md) and [SECURITY.md](SECURITY.md).
 
 ## Build from source
 
@@ -89,6 +92,7 @@ notas-app/
 │  ├─ notas-core/    shared core (pure Rust; native and wasm32): model, paths, compose, search, vaults
 │  ├─ notas-voice/   local dictation: cpal -> VAD (Silero) -> Parakeet TDT (ONNX Runtime)
 │  ├─ notas-ai/      Claude Code CLI or Anthropic API
+│  ├─ notas-sync/    GitHub sync through the system `git` (and `gh`)
 │  └─ notas-wasm/    wasm-bindgen over notas-core (for the plugin)
 ├─ editor/           CodeMirror 6 -> apps/desktop/assets/editor.js
 ├─ apps/

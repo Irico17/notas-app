@@ -7,6 +7,7 @@ use crate::actions;
 use crate::i18n::tr;
 use crate::icons::Icon;
 use crate::state::{use_app, SettingsTab};
+use crate::sync::{self, Indicator};
 use crate::ui::cls;
 
 fn same_dir(a: &Path, b: &Path) -> bool {
@@ -17,6 +18,35 @@ fn same_dir(a: &Path, b: &Path) -> bool {
             .to_lowercase()
     };
     n(a) == n(b)
+}
+
+/// Sync state icon of a vault entry (inline SVG, same family as the others).
+#[component]
+fn SyncInd(path: PathBuf) -> Element {
+    let state = use_app();
+    let lang = state.lang();
+    let ind = sync::indicator(state, &path.to_string_lossy());
+    let (icon, class, key) = match ind {
+        Indicator::Off => ("cloud", "is-off", "sync_ind_off"),
+        Indicator::Synced => ("cloud-check", "is-ok", "sync_ind_ok"),
+        Indicator::Syncing => ("sync", "is-busy", "sync_ind_busy"),
+        Indicator::Pending => ("cloud-up", "is-pending", "sync_ind_pending"),
+        Indicator::Error => ("cloud-alert", "is-error", "sync_ind_error"),
+    };
+    let label = tr(lang, key);
+    rsx! {
+        span {
+            class: "sync-ind {class}",
+            title: "{label}",
+            role: "img",
+            "aria-label": "{label}",
+            onclick: move |e| {
+                e.stop_propagation();
+                sync::open_for_vault(state, path.clone());
+            },
+            Icon { name: icon, class: "icon-sm" }
+        }
+    }
 }
 
 #[component]
@@ -54,35 +84,47 @@ pub fn Sidebar() -> Element {
                 {
                     let active = is_current(Path::new(&v.path));
                     let path = PathBuf::from(&v.path);
+                    let p2 = path.clone();
                     rsx! {
                         button {
                             key: "{v.path}",
                             class: cls("side-item", &[(active, "is-active")]),
                             title: "{v.path}",
                             onclick: move |_| actions::open_vault(state, path.clone()),
+                            oncontextmenu: move |e| { e.prevent_default(); sync::open_for_vault(state, p2.clone()); },
                             span { class: "vault-dot", Icon { name: "folder" } }
                             span { class: "side-label", "{v.name}" }
                             if active { span { class: "side-count", {count_label(counts.all)} } }
+                            SyncInd { path: PathBuf::from(&v.path) }
                         }
                     }
                 }
             }
             if let Some(c) = custom {
-                button {
-                    class: "side-item is-active",
-                    title: "{c.display()}",
-                    span { class: "vault-dot", Icon { name: "folder" } }
-                    span { class: "side-label", {c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()} }
-                    span { class: "side-count", {count_label(counts.all)} }
+                {
+                    let c2 = c.clone();
+                    rsx! {
+                        button {
+                            class: "side-item is-active",
+                            title: "{c.display()}",
+                            oncontextmenu: move |e| { e.prevent_default(); sync::open_for_vault(state, c2.clone()); },
+                            span { class: "vault-dot", Icon { name: "folder" } }
+                            span { class: "side-label", {c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()} }
+                            span { class: "side-count", {count_label(counts.all)} }
+                            SyncInd { path: c.clone() }
+                        }
+                    }
                 }
             }
             button {
                 class: cls("side-item", &[(own_active, "is-active")]),
                 title: "{own.display()}",
                 onclick: move |_| actions::open_vault(state, notas_core::default_notes_dir()),
+                oncontextmenu: move |e| { e.prevent_default(); sync::open_for_vault(state, notas_core::default_notes_dir()); },
                 span { class: "vault-dot", Icon { name: "notes" } }
                 span { class: "side-label", {tr(lang, "own_folder")} }
                 if own_active { span { class: "side-count", {count_label(counts.all)} } }
+                SyncInd { path: own.clone() }
             }
             button {
                 class: "side-item side-item-muted",

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/notas-core", "crates/notas-voice", "crates/notas-ai", "crates/notas-wasm", "apps/desktop"]
+members = ["crates/notas-core", "crates/notas-voice", "crates/notas-ai", "crates/notas-sync", "crates/notas-wasm", "apps/desktop"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ authors = ["Cristhofer Alegre"]
 notas-core = { path = "crates/notas-core" }
 notas-voice = { path = "crates/notas-voice" }
 notas-ai = { path = "crates/notas-ai" }
+notas-sync = { path = "crates/notas-sync" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

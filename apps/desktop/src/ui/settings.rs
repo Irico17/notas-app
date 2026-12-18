@@ -50,6 +50,7 @@ pub fn SettingsSheet(tab: SettingsTab) -> Element {
                         {nav(SettingsTab::Notes, "tab_notes")}
                         {nav(SettingsTab::Voice, "tab_voice")}
                         {nav(SettingsTab::Ai, "tab_ai")}
+                        {nav(SettingsTab::Sync, "tab_sync")}
                         {nav(SettingsTab::About, "tab_about")}
                     }
                     div { class: "sheet-panel",
@@ -59,6 +60,7 @@ pub fn SettingsSheet(tab: SettingsTab) -> Element {
                             SettingsTab::Notes => rsx! { NotesTab {} },
                             SettingsTab::Voice => rsx! { VoiceTab {} },
                             SettingsTab::Ai => rsx! { AiTab {} },
+                            SettingsTab::Sync => rsx! { SyncTab {} },
                             SettingsTab::About => rsx! { AboutTab {} },
                         }
                     }
@@ -517,6 +519,124 @@ fn AiTab() -> Element {
             }
         }
         div { class: "field-note", Icon { name: "info", class: "icon-sm" } {tr(lang, "ai_privacy")} }
+    }
+}
+
+#[component]
+fn SyncTab() -> Element {
+    let state = use_app();
+    let lang = state.lang();
+    use_hook(move || crate::sync::load_account(state));
+    let targets = state.settings.read().sync.clone();
+    let map = state.sync.read().clone();
+    let account = state.sync_account.read().clone();
+    let mut token = use_signal(String::new);
+    let mut saving = use_signal(|| false);
+    let mut token_msg = use_signal(|| None::<Result<String, String>>);
+    let vault_root = state.vault.read().as_ref().map(|v| v.root.clone());
+    rsx! {
+        div { class: "sheet-section", {tr(lang, "sync_folders")} }
+        if targets.is_empty() {
+            p { class: "about-text", {tr(lang, "sync_none")} }
+        }
+        for t in targets {
+            {
+                let fs = map.get(&t.folder).cloned().unwrap_or_default();
+                let name = std::path::Path::new(&t.folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| t.folder.clone());
+                let (icon, line) = if fs.running {
+                    ("sync", tr(lang, "sync_running").to_string())
+                } else if let Some((_, e)) = &fs.error {
+                    ("cloud-alert", e.clone())
+                } else {
+                    let when = if t.last_sync_ms > 0 { crate::sync::when(lang, t.last_sync_ms) } else { tr(lang, "sync_never").to_string() };
+                    let repo = fs.status.as_ref().and_then(|s| s.web_url.clone().or(s.remote_url.clone())).unwrap_or_default();
+                    ("cloud-check", format!("{} · {}", when, repo.trim_start_matches("https://")))
+                };
+                let interval = match t.interval_min { 0 => tr(lang, "sync_manual").to_string(), m => trf(lang, "sync_every", &[&m.to_string()]) };
+                let f1 = t.folder.clone();
+                let f2 = t.folder.clone();
+                let vr = vault_root.clone();
+                rsx! {
+                    div { class: "field", key: "{t.folder}",
+                        div { class: "field-text",
+                            div { class: "field-label sync-target-name", Icon { name: icon, class: "icon-sm" } "{name}" }
+                            div { class: cls("field-hint", &[(fs.error.is_some(), "is-error")]), title: "{t.folder}", "{line}" }
+                            div { class: "field-hint", "{interval}" }
+                        }
+                        div { class: "field-control",
+                            button { class: "btn", disabled: fs.running, onclick: move |_| crate::sync::run_sync(state, f1.clone(), true),
+                                {tr(lang, "sync_now")} }
+                            button { class: "btn btn-ghost", onclick: move |_| {
+                                let folder = std::path::PathBuf::from(&f2);
+                                let vault = vr.clone().filter(|v| crate::sync::within(&f2, &v.to_string_lossy())).unwrap_or_else(|| folder.clone());
+                                crate::sync::open_sheet(state, vault, folder);
+                            }, {tr(lang, "sync_open")} }
+                        }
+                    }
+                }
+            }
+        }
+        div { class: "sheet-section", {tr(lang, "sync_account")} }
+        match &account {
+            None => rsx! { div { class: "sync-loading", span { class: "spinner" } {tr(lang, "sync_checking_account")} } },
+            Some(a) => rsx! {
+                Field {
+                    label: "GitHub CLI".to_string(),
+                    hint: Some(if a.gh { trf(lang, "sync_gh_ok", &[a.gh_user.as_deref().unwrap_or("GitHub")]) } else { tr(lang, "sync_gh_missing").to_string() }),
+                    if a.gh {
+                        span { class: "chip", Icon { name: "ok", class: "icon-sm" } {a.gh_user.clone().unwrap_or_default()} }
+                    } else {
+                        button { class: "btn", onclick: |_| system::open_url("https://cli.github.com"), Icon { name: "globe", class: "icon-sm" } {tr(lang, "sync_get_gh")} }
+                    }
+                    button { class: "btn btn-ghost", onclick: move |_| crate::sync::load_account(state), {tr(lang, "sync_recheck")} }
+                }
+                Field {
+                    label: tr(lang, "sync_token").to_string(),
+                    hint: Some(match token_msg() {
+                        Some(Ok(login)) => trf(lang, "sync_token_ok", &[&login]),
+                        Some(Err(e)) => e,
+                        None => tr(lang, if a.token { "sync_token_saved" } else { "sync_token_hint" }).to_string(),
+                    }),
+                    error: matches!(token_msg(), Some(Err(_))),
+                    if a.token {
+                        span { class: "chip", Icon { name: "key", class: "icon-sm" } {tr(lang, "saved_key")} }
+                        button { class: "btn btn-danger", onclick: move |_| {
+                            match notas_sync::delete_github_token() {
+                                Ok(()) => { token_msg.set(None); crate::sync::load_account(state); }
+                                Err(e) => actions::toast(state, ToastKind::Error, e.message(state.lang()), None),
+                            }
+                        }, {tr(lang, "sync_token_delete")} }
+                    } else {
+                        input { class: "input", r#type: "password", autocomplete: "off", spellcheck: "false",
+                            placeholder: "github_pat_…", value: "{token}", "aria-label": tr(lang, "sync_token"),
+                            oninput: move |e| token.set(e.value()) }
+                        button { class: "btn btn-primary", disabled: token.read().trim().is_empty() || saving(), onclick: move |_| {
+                            let t = token.peek().trim().to_string();
+                            saving.set(true);
+                            spawn(async move {
+                                let lang = state.lang();
+                                let res = tokio::task::spawn_blocking(move || notas_sync::set_github_token(&t)).await;
+                                saving.set(false);
+                                match res {
+                                    Ok(Ok(login)) => { token.set(String::new()); token_msg.set(Some(Ok(login))); crate::sync::load_account(state); }
+                                    Ok(Err(e)) => token_msg.set(Some(Err(e.message(lang)))),
+                                    Err(_) => {}
+                                }
+                            });
+                        }, {tr(lang, if saving() { "sync_token_checking" } else { "sync_token_save" })} }
+                    }
+                }
+                if !a.token {
+                    div { class: "about-links",
+                        button { class: "btn btn-ghost", onclick: |_| system::open_url(crate::ui::sync_sheet::token_url()), Icon { name: "key", class: "icon-sm" } {tr(lang, "sync_token_create")} }
+                    }
+                }
+            },
+        }
+        div { class: "sheet-section", {tr(lang, "sync_help_title")} }
+        p { class: "about-text", {tr(lang, "sync_help")} }
+        p { class: "about-text", {tr(lang, "sync_help_conflicts")} }
+        p { class: "about-text", {tr(lang, "sync_privacy")} }
     }
 }
 

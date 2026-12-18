@@ -21,6 +21,7 @@ use crate::ui::editor_pane::EditorPane;
 use crate::ui::list::{ItemMenu, NoteList};
 use crate::ui::settings::SettingsSheet;
 use crate::ui::sidebar::Sidebar;
+use crate::ui::sync_sheet::SyncSheetView;
 use crate::ui::toast::Toasts;
 
 fn percent_decode(s: &str) -> String {
@@ -140,6 +141,9 @@ pub fn App() -> Element {
             ai_test: Signal::new(None),
             mic_test: Signal::new(MicTest::default()),
             hotkey_error: Signal::new(None),
+            sync: Signal::new(Default::default()),
+            sync_sheet: Signal::new(None),
+            sync_account: Signal::new(None),
         }
     });
 
@@ -173,6 +177,14 @@ pub fn App() -> Element {
             m.with_mut(|m| m.downloading = true);
         }
     });
+
+    // GitHub sync: targets for the scheduler, language of its messages, first statuses.
+    use_effect(move || {
+        let targets = state.settings.read().sync.clone();
+        notas_sync::set_lang(state.lang());
+        crate::sync::set_targets(targets);
+    });
+    use_hook(move || crate::sync::refresh_all(state));
 
     // Theme, appearance and language → page attributes and native title bar.
     use_effect(move || actions::apply_theme(state));
@@ -263,6 +275,7 @@ pub fn App() -> Element {
                 }
                 WindowEvent::Focused(true) => {
                     spawn(actions::poll_disk(state));
+                    crate::sync::on_focus(state);
                 }
                 WindowEvent::CloseRequested => {
                     if state.settings.peek().close_to_tray {
@@ -332,6 +345,9 @@ pub fn App() -> Element {
         }
         if let Some(tab) = settings_open {
             SettingsSheet { tab }
+        }
+        if state.sync_sheet.read().is_some() {
+            SyncSheetView {}
         }
         Toasts {}
     }

@@ -47,7 +47,9 @@ fn now() -> chrono::NaiveDateTime {
     chrono::Local::now().naive_local()
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     match tokio::task::spawn_blocking(f).await {
         Ok(v) => Some(v),
         Err(e) => {
@@ -1871,6 +1873,8 @@ fn escape(state: AppState) {
     {
         let mut a = state.ai;
         a.set(AiUi::Idle);
+    } else if state.sync_sheet.peek().is_some() {
+        crate::sync::close_sheet(state);
     } else if state.settings_open.peek().is_some() {
         let mut s = state.settings_open;
         s.set(None);
@@ -1909,6 +1913,8 @@ pub fn handle_event(state: AppState, ev: AppEvent) {
             }
         }
         AppEvent::Quit => quit(state),
+        AppEvent::TraySync => crate::sync::sync_all(state),
+        AppEvent::SyncDue(folder) => crate::sync::run_sync(state, folder, false),
         AppEvent::Voice(id, ev) => handle_voice(state, id, ev),
         AppEvent::VoiceStartFailed(id, e) => {
             if state.dictation.peek().id() == Some(id) {
@@ -1988,7 +1994,7 @@ pub fn set_app_scope() {
     APP_SCOPE.with(|s| s.set(Some(current_scope_id())));
 }
 
-fn spawn_app(fut: impl std::future::Future<Output = ()> + 'static) {
+pub(crate) fn spawn_app(fut: impl std::future::Future<Output = ()> + 'static) {
     match APP_SCOPE.with(|s| s.get()) {
         Some(id) => {
             Runtime::current().in_scope(id, || spawn(fut));

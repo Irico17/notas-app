@@ -103,6 +103,52 @@ pub fn claude_code_available() -> bool;
 pub fn set_api_key(key: &str) -> Result<()>; pub fn has_api_key() -> bool; pub fn delete_api_key() -> Result<()>;
 ```
 
+## notas-sync (desktop)
+
+Drives the system `git` CLI (and `gh` when logged in); blocking calls, run them off the UI thread.
+Every git process: no console window (`CREATE_NO_WINDOW`), timeout (60 s local, 180 s network),
+`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `LC_ALL=C` (stderr is classified into kinds).
+
+```rust
+pub fn git_available() -> bool;
+pub fn gh_available() -> bool;                 // gh installed + logged in to github.com (local check, cached 60 s; forget_gh_cache())
+pub fn gh_user() -> Option<String>;
+pub struct SyncStatus { pub is_repo: bool, pub root: Option<PathBuf>, pub branch: Option<String>, pub remote_url: Option<String>,
+                        pub web_url: Option<String> /* https://github.com/owner/repo */, pub ahead: u32, pub behind: u32,
+                        pub dirty_files: u32, pub last_commit: Option<LastCommit { id, summary, time_ms }>,
+                        pub last_sync: Option<i64> /* ms, from .git/notas-sync.json */, pub nested_in: Option<PathBuf> }
+pub fn status(folder: &Path) -> SyncStatus;    // no network, never fails
+pub fn create_github_repo(folder: &Path, name: &str, private: bool, description: &str) -> Result<String /* web url */>;
+pub fn connect(folder: &Path, remote_url_or_owner_repo: &str) -> Result<SyncReport>;
+pub struct SyncReport { pub committed: bool, pub pulled: u32, pub pushed: bool, pub conflicts: Vec<String> /* copies, folder-relative */ }
+pub fn sync(folder: &Path) -> Result<SyncReport>;
+pub fn disconnect(folder: &Path, remove_git: bool) -> Result<()>;   // removes our state file; .git only when remove_git
+pub fn repo_list(limit: u32) -> Result<Vec<RemoteRepo { name_with_owner, private, updated_at }>>;  // gh, else REST + token
+pub fn set_github_token(t: &str) -> Result<String /* login */>; pub fn has_github_token() -> bool;
+pub fn delete_github_token() -> Result<()>; pub fn token_user() -> Option<String>;   // keyring "notas-app" / "github-token"
+pub fn set_lang(Lang);                         // Display of errors, commit messages, conflict file names
+pub struct Error { pub kind: ErrorKind, pub detail: String }  // Error::message(lang) = friendly text
+pub enum ErrorKind { GitMissing, GhMissing, NotFolder, NotRepo, Nested(PathBuf), NestedBelow(PathBuf), NoRemote,
+                     RemoteExists(String), Detached, InProgress, Busy, Auth, Offline, Timeout, RepoNotFound,
+                     NameTaken, BadRemote, BadToken, BadName, Other }
+// helpers: web_url(remote), normalize_remote(input), file_web_url(web, branch, rel), suggest_repo_name(folder),
+// valid_repo_name(name), ensure_gitignore(folder), repo_below(folder), same_path, path_within, is_busy(folder), GITIGNORE
+```
+
+- One operation per folder at a time (`ErrorKind::Busy`). A folder must be the repository root:
+  inside another repo → `Nested(root)`, containing one → `NestedBelow(path)`.
+- Sync = `add -A` → commit (if changes) → `fetch` → merge `origin/<branch>` → `push` (retries on a
+  rejected push). Conflicts: local version in place, remote one beside it as
+  `<name> (conflicto YYYY-MM-DD HHmm).<ext>`, merge committed and pushed. Never rebases, never
+  deletes data; detached HEAD / merge or rebase in progress are errors.
+- `connect` initialises the repo if needed (rolled back if the connection fails), merges unrelated
+  histories, and renames a fresh local branch to the remote's default branch.
+- The token is never passed in argv or remote URLs: only `GIT_CONFIG_COUNT/KEY/VALUE` →
+  `http.https://github.com/.extraheader`. With `gh` logged in, `gh auth git-credential` is used as
+  the credential helper for github.com (same mechanism, environment only).
+- notas-core `Settings.sync: Vec<SyncTarget { folder, interval_min (0 = manual), sync_on_start,
+  last_sync_ms }>` with `sync_target`, `upsert_sync_target`, `remove_sync_target`.
+
 ## editor/ → `window.NotasEditor` (JS, used from Rust with `document::eval`)
 
 ```js

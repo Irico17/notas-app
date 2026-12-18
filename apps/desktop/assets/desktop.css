@@ -123,3 +123,55 @@
 .tag-input:focus { box-shadow: 0 1px 0 var(--focus-ring); }
 /* A sticky toast (conflict) stays up: leave room so the last lines can scroll above it. */
 :root:has(.toast.is-sticky) .cm-content { padding-bottom: 140px; }
+
+/* GitHub sync: sidebar indicator */
+.sync-ind { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: var(--radius-sm); color: var(--side-fg-muted); cursor: pointer; flex: none; }
+.side-count + .sync-ind { margin-left: 4px; }
+.side-item .sync-ind .icon { color: inherit; }
+.sync-ind:hover { background: var(--side-hover); color: var(--side-fg); }
+.sync-ind.is-off { opacity: 0; transition: opacity var(--dur) var(--ease); }
+.side-item:hover .sync-ind.is-off, .sync-ind.is-off:focus-visible { opacity: .75; }
+.sync-ind.is-ok { color: var(--success); }
+.side-item.is-active .sync-ind.is-ok { color: inherit; }
+.sync-ind.is-pending { color: var(--accent-fg); }
+.side-item .sync-ind.is-error .icon, .sync-ind.is-error { color: var(--danger); }
+.sync-ind.is-busy .icon { animation: spin 1.1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .sync-ind.is-busy .icon { animation: none; } }
+
+/* GitHub sync: sheet */
+.sheet.sync-sheet { width: min(640px, 94vw); height: auto; max-height: min(720px, 92vh); }
+.sheet-head-icon { margin-right: 10px; color: var(--accent-fg); }
+.sync-body { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 22px 22px; }
+.sync-path { font-family: var(--font-mono); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.sync-loading { display: flex; align-items: center; gap: 10px; padding: 18px 2px; color: var(--fg-muted); font-size: 13px; }
+.sync-rows { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.sync-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px 12px; font-size: 13px; }
+.sync-row + .sync-row { border-top: 1px solid var(--border); }
+.sync-row-label { color: var(--fg-muted); }
+.sync-row-value { min-width: 0; overflow-wrap: anywhere; }
+.sync-mono { font-family: var(--font-mono); font-size: 12px; }
+.sync-inline { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-muted); }
+.sync-conflicts { font-size: 12px; color: var(--fg-muted); }
+.sync-actions { display: flex; gap: 8px; padding: 12px 0 4px; }
+.link-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; color: var(--accent-fg); border-radius: var(--radius-sm); text-align: left; }
+.link-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-btn:hover span { text-decoration: underline; text-underline-offset: 2px; }
+.spinner-on-accent { border-color: color-mix(in srgb, var(--fg-on-accent) 35%, transparent); border-top-color: var(--fg-on-accent); }
+.sync-remote-input { width: 210px; }
+.sync-body .field-control .input { min-width: 0; }
+.sync-body .field-note .btn { margin-left: auto; flex: none; }
+.sync-body .field-note .btn + .btn { margin-left: 0; }
+.sync-body .field-note span { flex: 1; min-width: 0; }
+.sync-list-btn { margin: 6px 0 2px; }
+.repo-picker { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
+.repo-filter { width: 100%; }
+.repo-list { max-height: 196px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 4px; display: flex; flex-direction: column; gap: 1px; }
+.repo-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: var(--radius-sm); font-size: 13px; text-align: left; }
+.repo-item .icon { color: var(--fg-muted); }
+.repo-item:hover { background: var(--bg-hover); }
+.repo-item.is-active { background: var(--accent-soft); color: var(--accent-fg); }
+.repo-item.is-active .icon { color: var(--accent-fg); }
+.repo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-vis { font-size: 11.5px; color: var(--fg-faint); }
+.sync-target-name { display: flex; align-items: center; gap: 6px; }
+.sync-target-name .icon { color: var(--fg-muted); }

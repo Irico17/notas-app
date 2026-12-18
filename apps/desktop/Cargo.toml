@@ -16,6 +16,7 @@ dioxus = { version = "0.7", features = ["desktop"] }
 notas-core = { workspace = true, features = ["fs"] }
 notas-voice = { workspace = true }
 notas-ai = { workspace = true }
+notas-sync = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true, features = ["std"] }

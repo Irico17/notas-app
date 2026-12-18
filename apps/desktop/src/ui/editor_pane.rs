@@ -494,6 +494,7 @@ fn NoteMenu() -> Element {
         .is_some_and(|k| state.settings.read().is_pinned(&k, &path));
     let is_obsidian = state.vault.read().as_ref().is_some_and(|v| v.is_obsidian());
     let (p1, p2, p3, p4) = (path.clone(), path.clone(), path.clone(), path.clone());
+    let github = crate::sync::note_web_url(state, &path);
     rsx! {
         div { class: "pop pop-down", role: "menu",
             div { class: "pop-title", "{path}" }
@@ -505,6 +506,15 @@ fn NoteMenu() -> Element {
                 button { class: "pop-item", onclick: move |_| actions::open_in_obsidian(state, Some(p2.clone())),
                     Icon { name: "share" }
                     {tr(lang, "open_in_obsidian")}
+                }
+            }
+            if let Some(url) = github {
+                button { class: "pop-item", title: "{url}", onclick: move |_| {
+                    actions::close_popover(state);
+                    crate::system::open_url(&url);
+                },
+                    Icon { name: "repo" }
+                    {tr(lang, "view_on_github")}
                 }
             }
             button { class: "pop-item", onclick: move |_| actions::reveal_note(state, p3.clone()),

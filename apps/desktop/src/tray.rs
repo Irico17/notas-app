@@ -12,24 +12,28 @@ pub struct Tray {
     new: MenuItem,
     notes: MenuItem,
     dictate: MenuItem,
+    sync: MenuItem,
     quit: MenuItem,
 }
 
 const ID_NEW: &str = "notas-new";
 const ID_NOTES: &str = "notas-notes";
 const ID_DICTATE: &str = "notas-dictate";
+const ID_SYNC: &str = "notas-sync";
 const ID_QUIT: &str = "notas-quit";
 
 pub fn init(lang: Lang) -> Option<Tray> {
     let new = MenuItem::with_id(ID_NEW, tr(lang, "tray_new"), true, None);
     let notes = MenuItem::with_id(ID_NOTES, tr(lang, "tray_notes"), true, None);
     let dictate = MenuItem::with_id(ID_DICTATE, tr(lang, "tray_dictate"), true, None);
+    let sync = MenuItem::with_id(ID_SYNC, tr(lang, "tray_sync"), true, None);
     let quit = MenuItem::with_id(ID_QUIT, tr(lang, "tray_quit"), true, None);
     let menu = Menu::new();
     if let Err(e) = menu.append_items(&[
         &new,
         &notes,
         &dictate,
+        &sync,
         &PredefinedMenuItem::separator(),
         &quit,
     ]) {
@@ -49,6 +53,7 @@ pub fn init(lang: Lang) -> Option<Tray> {
             new,
             notes,
             dictate,
+            sync,
             quit,
         }),
         Err(e) => {
@@ -63,6 +68,7 @@ impl Tray {
         self.new.set_text(tr(lang, "tray_new"));
         self.notes.set_text(tr(lang, "tray_notes"));
         self.dictate.set_text(tr(lang, "tray_dictate"));
+        self.sync.set_text(tr(lang, "tray_sync"));
         self.quit.set_text(tr(lang, "tray_quit"));
     }
 }
@@ -73,6 +79,7 @@ pub fn on_menu(ev: &MenuEvent) {
         ID_NEW => AppEvent::TrayNew,
         ID_NOTES => AppEvent::TrayNotes,
         ID_DICTATE => AppEvent::TrayDictate,
+        ID_SYNC => AppEvent::TraySync,
         ID_QUIT => AppEvent::Quit,
         _ => return,
     };

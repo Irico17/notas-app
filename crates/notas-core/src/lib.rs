@@ -41,8 +41,8 @@ pub use paths::{
 };
 pub use search::{fold, search};
 pub use settings::{
-    AfterSave, AiProvider, AiSettings, Appearance, Settings, Theme, UiLang, VoiceSettings,
-    WindowSettings,
+    AfterSave, AiProvider, AiSettings, Appearance, Settings, SyncTarget, Theme, UiLang,
+    VoiceSettings, WindowSettings,
 };
 pub use vault::{daily_template_from_obsidian, layout_from_obsidian, parse_obsidian_vaults};
 

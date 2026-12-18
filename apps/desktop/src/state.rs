@@ -145,7 +145,55 @@ pub enum SettingsTab {
     Notes,
     Voice,
     Ai,
+    Sync,
     About,
+}
+
+/// Sync state of one synced folder (key: the folder as stored in the settings).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FolderSync {
+    /// Last status read (no network).
+    pub status: Option<notas_sync::SyncStatus>,
+    /// A sync is running.
+    pub running: bool,
+    /// Last sync error (kind and localized message), cleared by a successful sync.
+    pub error: Option<(notas_sync::ErrorKind, String)>,
+    /// Conflict copies written by the last sync.
+    pub conflicts: Vec<String>,
+}
+
+/// What the "Sincronizar con GitHub" sheet is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SheetBusy {
+    Status,
+    Create,
+    Connect,
+    Disconnect,
+}
+
+/// The GitHub account the sync can use.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SyncAccount {
+    pub git: bool,
+    /// GitHub CLI installed and logged in.
+    pub gh: bool,
+    pub gh_user: Option<String>,
+    /// A token is stored in the keyring.
+    pub token: bool,
+}
+
+/// The "Sincronizar con GitHub" sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SyncSheet {
+    /// Vault the folder belongs to (the subfolder picker stays inside it).
+    pub vault: std::path::PathBuf,
+    /// Folder to sync.
+    pub folder: std::path::PathBuf,
+    pub status: Option<notas_sync::SyncStatus>,
+    pub busy: Option<SheetBusy>,
+    pub error: Option<(notas_sync::ErrorKind, String)>,
+    /// Repositories of the account (for "Conectar"), once asked.
+    pub repos: Option<Result<Vec<notas_sync::RemoteRepo>, String>>,
 }
 
 /// Microphone test in settings.
@@ -220,6 +268,11 @@ pub struct AppState {
     pub ai_test: Signal<Option<Result<String, String>>>,
     pub mic_test: Signal<MicTest>,
     pub hotkey_error: Signal<Option<String>>,
+
+    /// Synced folders: settings key → state.
+    pub sync: Signal<std::collections::BTreeMap<String, FolderSync>>,
+    pub sync_sheet: Signal<Option<SyncSheet>>,
+    pub sync_account: Signal<Option<SyncAccount>>,
 }
 
 impl AppState {

@@ -19,6 +19,10 @@ pub enum AppEvent {
     TrayNotes,
     /// Tray: "Dictar".
     TrayDictate,
+    /// Tray: "Sincronizar ahora" (every synced folder).
+    TraySync,
+    /// The sync scheduler says this folder is due.
+    SyncDue(String),
     /// Tray: "Salir".
     Quit,
     /// A live dictation event of session `id`.

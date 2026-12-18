@@ -185,6 +185,34 @@ impl Default for WindowSettings {
     }
 }
 
+/// A folder kept in sync with a GitHub repository (desktop).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SyncTarget {
+    /// Absolute path of the folder (the repository root).
+    pub folder: String,
+    /// Minutes between automatic syncs; `0` = manual only (the UI offers 5, 15, 30, 60).
+    pub interval_min: u32,
+    /// Sync shortly after the app starts.
+    pub sync_on_start: bool,
+    /// Last successful sync (ms since the epoch), `0` = never.
+    pub last_sync_ms: i64,
+    /// Unknown keys, preserved.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Default for SyncTarget {
+    fn default() -> Self {
+        SyncTarget {
+            folder: String::new(),
+            interval_min: 15,
+            sync_on_start: true,
+            last_sync_ms: 0,
+            extra: Extra::new(),
+        }
+    }
+}
+
 /// All user settings. Serialized as JSON with `snake_case` keys.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Settings {
@@ -221,6 +249,8 @@ pub struct Settings {
     pub new_note_folder: String,
     /// Sidebar collapsed (desktop).
     pub side_collapsed: bool,
+    /// Folders synced with GitHub (desktop).
+    pub sync: Vec<SyncTarget>,
     /// Unknown keys, preserved.
     #[serde(flatten)]
     pub extra: Extra,
@@ -245,11 +275,18 @@ impl Default for Settings {
             inbox_file: String::new(),
             new_note_folder: String::new(),
             side_collapsed: false,
+            sync: Vec::new(),
             extra: Extra::new(),
         }
     }
 }
 
+lenient_struct!(SyncTarget {
+    folder,
+    interval_min,
+    sync_on_start,
+    last_sync_ms,
+});
 lenient_struct!(VoiceSettings {
     enabled,
     device,
@@ -281,6 +318,7 @@ lenient_struct!(Settings {
     inbox_file,
     new_note_folder,
     side_collapsed,
+    sync,
 });
 
 impl Settings {
@@ -316,6 +354,35 @@ impl Settings {
         }
     }
 
+    /// The sync target of exactly this folder (paths compared without case / separator noise).
+    pub fn sync_target(&self, folder: &str) -> Option<&SyncTarget> {
+        self.sync.iter().find(|t| same_folder(&t.folder, folder))
+    }
+
+    /// Adds or updates the sync target of `folder` with `f`.
+    pub fn upsert_sync_target(&mut self, folder: &str, f: impl FnOnce(&mut SyncTarget)) {
+        let i = match self
+            .sync
+            .iter()
+            .position(|t| same_folder(&t.folder, folder))
+        {
+            Some(i) => i,
+            None => {
+                self.sync.push(SyncTarget {
+                    folder: folder.to_string(),
+                    ..SyncTarget::default()
+                });
+                self.sync.len() - 1
+            }
+        };
+        f(&mut self.sync[i]);
+    }
+
+    /// Removes the sync target of `folder`.
+    pub fn remove_sync_target(&mut self, folder: &str) {
+        self.sync.retain(|t| !same_folder(&t.folder, folder));
+    }
+
     /// Keeps a pin when a note is renamed or moved.
     pub fn rename_pin(&mut self, vault: &str, from: &str, to: &str) {
         if let Some(list) = self.pins.get_mut(vault) {
@@ -324,6 +391,12 @@ impl Settings {
             }
         }
     }
+}
+
+/// Same folder path, ignoring separators, a trailing separator and case.
+fn same_folder(a: &str, b: &str) -> bool {
+    let n = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    n(a) == n(b)
 }
 
 #[cfg(test)]
@@ -411,6 +484,29 @@ mod tests {
         s.set_pinned("/v", "c/b.md", false);
         assert!(s.pins.is_empty());
         assert!(s.pins_for("/other").is_empty());
+    }
+
+    #[test]
+    fn sync_targets() {
+        let s = Settings::from_json(
+            r#"{"sync":[{"folder":"C:\\N","interval_min":30,"future":1},{"folder":"D:/x","interval_min":"bad"}]}"#,
+        );
+        assert_eq!(s.sync.len(), 2);
+        assert_eq!(s.sync[0].interval_min, 30);
+        assert!(s.sync[0].sync_on_start && s.sync[0].last_sync_ms == 0);
+        assert_eq!(s.sync[1].interval_min, 15, "invalid value falls back");
+        let back: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
+        assert_eq!(back["sync"][0]["future"], 1);
+        let mut s = s;
+        assert!(s.sync_target("c:/n/").is_some());
+        s.upsert_sync_target("c:/N", |t| t.last_sync_ms = 5);
+        assert_eq!(s.sync.len(), 2);
+        assert_eq!(s.sync[0].last_sync_ms, 5);
+        s.upsert_sync_target("E:/new", |t| t.interval_min = 0);
+        assert_eq!(s.sync[2].interval_min, 0);
+        s.remove_sync_target("d:\\x");
+        assert_eq!(s.sync.len(), 2);
+        assert!(Settings::default().sync.is_empty());
     }
 
     #[test]

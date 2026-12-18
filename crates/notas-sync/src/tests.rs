@@ -1,0 +1,509 @@
+//! End-to-end tests against local bare repositories (no network, no GitHub).
+
+use std::path::{Path, PathBuf};
+use std::sync::Once;
+
+use super::*;
+
+/// Hermetic git config for every test process (identity, no user hooks/aliases).
+fn setup() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let dir = std::env::temp_dir().join(format!("notas-sync-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let cfg = dir.join("gitconfig");
+        let _ = std::fs::write(
+            &cfg,
+            "[user]\n\tname = Notas Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n",
+        );
+        std::env::set_var("GIT_CONFIG_GLOBAL", &cfg);
+    });
+}
+
+fn tmp() -> tempfile::TempDir {
+    setup();
+    tempfile::tempdir().expect("tempdir")
+}
+
+/// Runs git in `dir` (test-side operations, like a second machine).
+fn git(dir: &Path, args: &[&str]) -> String {
+    let exe = process::git_path().expect("git is needed for these tests");
+    let out = process::run(exe, args, Some(dir), &[], LOCAL).expect("git runs");
+    assert!(
+        out.ok,
+        "git {} failed in {}: {}",
+        args.join(" "),
+        dir.display(),
+        out.stderr
+    );
+    out.text()
+}
+
+fn write(p: &Path, text: &str) {
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(p, text).unwrap();
+}
+
+fn read(p: &Path) -> String {
+    std::fs::read_to_string(p)
+        .unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+        .replace("\r\n", "\n")
+}
+
+/// A bare "remote" in `root/remote.git`.
+fn bare(root: &Path) -> PathBuf {
+    let b = root.join("remote.git");
+    std::fs::create_dir_all(&b).unwrap();
+    git(&b, &["init", "-q", "--bare", "-b", "main"]);
+    b
+}
+
+fn file_url(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "/");
+    if s.starts_with('/') {
+        format!("file://{s}")
+    } else {
+        format!("file:///{s}")
+    }
+}
+
+/// A clone of `remote` in `root/name` (the "other machine").
+fn clone(root: &Path, remote: &Path, name: &str) -> PathBuf {
+    git(root, &["clone", "-q", &file_url(remote), name]);
+    root.join(name)
+}
+
+fn push_from(dir: &Path, msg: &str) {
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", msg]);
+    git(dir, &["push", "-q", "origin", "HEAD"]);
+}
+
+/// Files tracked on the bare remote's `main`.
+fn remote_files(remote: &Path) -> Vec<String> {
+    git(remote, &["ls-tree", "-r", "--name-only", "main"])
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+fn remote_file(remote: &Path, path: &str) -> String {
+    let exe = process::git_path().unwrap();
+    let out = process::run(
+        exe,
+        &["show", &format!("main:{path}")],
+        Some(remote),
+        &[],
+        LOCAL,
+    )
+    .unwrap();
+    assert!(out.ok, "{}", out.stderr);
+    String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n")
+}
+
+fn conflict_copies(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains("(confl"))
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn connect_folder_with_notes_to_empty_remote() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let notes = t.path().join("Notas");
+    write(&notes.join("idea.md"), "# Idea\n");
+    write(&notes.join("Proyectos/plan.md"), "plan\n");
+    write(&notes.join(".trash/old.md"), "old\n");
+
+    let rep = connect(&notes, &file_url(&remote)).unwrap();
+    assert!(rep.pushed && rep.committed && rep.conflicts.is_empty());
+
+    let files = remote_files(&remote);
+    assert!(files.contains(&"idea.md".to_string()));
+    assert!(files.contains(&"Proyectos/plan.md".to_string()));
+    assert!(files.contains(&".gitignore".to_string()), "{files:?}");
+    assert!(!files.iter().any(|f| f.starts_with(".trash")), "{files:?}");
+    assert_eq!(read(&notes.join(".gitignore")), GITIGNORE);
+
+    let st = status(&notes);
+    assert!(st.is_repo && st.connected());
+    assert_eq!(st.branch.as_deref(), Some("main"));
+    assert_eq!((st.ahead, st.behind, st.dirty_files), (0, 0, 0));
+    assert!(st.last_sync.is_some() && st.last_commit.is_some());
+    assert!(st.web_url.is_none(), "file remotes have no web page");
+}
+
+#[test]
+fn connect_empty_folder_to_remote_with_history() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let other = clone(t.path(), &remote, "other");
+    write(&other.join("a.md"), "desde otra máquina\n");
+    write(&other.join(".gitignore"), "*.bak\n");
+    push_from(&other, "seed");
+
+    let notes = t.path().join("vacía");
+    std::fs::create_dir_all(&notes).unwrap();
+    // A local path works as well as a URL.
+    let rep = connect(&notes, &remote.to_string_lossy()).unwrap();
+    assert_eq!(rep.pulled, 1);
+    assert!(rep.conflicts.is_empty());
+    assert_eq!(read(&notes.join("a.md")), "desde otra máquina\n");
+    // The remote's .gitignore is kept, ours is not added.
+    assert_eq!(read(&notes.join(".gitignore")), "*.bak\n");
+    assert_eq!(status(&notes).ahead, 0);
+}
+
+#[test]
+fn connect_merges_unrelated_histories_keeping_both() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let other = clone(t.path(), &remote, "other");
+    write(&other.join("README.md"), "remoto\n");
+    write(&other.join("solo-remoto.md"), "r\n");
+    push_from(&other, "seed");
+
+    let notes = t.path().join("notes");
+    write(&notes.join("README.md"), "local\n");
+    write(&notes.join("solo-local.md"), "l\n");
+    let rep = connect(&notes, &file_url(&remote)).unwrap();
+    assert_eq!(rep.conflicts.len(), 1, "{rep:?}");
+    assert_eq!(read(&notes.join("README.md")), "local\n");
+    assert_eq!(read(&notes.join(&rep.conflicts[0])), "remoto\n");
+    assert!(notes.join("solo-remoto.md").exists() && notes.join("solo-local.md").exists());
+    let files = remote_files(&remote);
+    for f in [
+        "README.md",
+        "solo-local.md",
+        "solo-remoto.md",
+        &rep.conflicts[0],
+    ] {
+        assert!(files.contains(&f.to_string()), "{f} missing in {files:?}");
+    }
+}
+
+#[test]
+fn sync_both_directions() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let a = t.path().join("a");
+    write(&a.join("uno.md"), "1\n");
+    connect(&a, &file_url(&remote)).unwrap();
+    let b = clone(t.path(), &remote, "b");
+
+    // Nothing to do.
+    let rep = sync(&a).unwrap();
+    assert_eq!(rep, SyncReport::default());
+
+    // Remote change + local change in another file.
+    write(&b.join("dos.md"), "2\n");
+    push_from(&b, "from b");
+    write(&a.join("uno.md"), "1 editado\n");
+    write(&a.join("Canción ñ.md"), "ñ\n");
+    let rep = sync(&a).unwrap();
+    assert!(rep.committed && rep.pushed, "{rep:?}");
+    assert_eq!(rep.pulled, 1);
+    assert!(rep.conflicts.is_empty());
+    assert_eq!(read(&a.join("dos.md")), "2\n");
+    assert_eq!(remote_file(&remote, "uno.md"), "1 editado\n");
+    assert_eq!(remote_file(&remote, "Canción ñ.md"), "ñ\n");
+    let msg = git(&remote, &["log", "-1", "--format=%s", "main"]);
+    assert!(
+        msg.starts_with("Merge") || msg.starts_with("Notas:"),
+        "{msg}"
+    );
+
+    // Deletions travel too.
+    std::fs::remove_file(a.join("dos.md")).unwrap();
+    sync(&a).unwrap();
+    assert!(!remote_files(&remote).contains(&"dos.md".to_string()));
+
+    let st = status(&a);
+    assert_eq!((st.ahead, st.behind, st.dirty_files), (0, 0, 0));
+}
+
+#[test]
+fn conflicts_keep_both_versions() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let a = t.path().join("a");
+    write(&a.join("nota.md"), "línea\n");
+    write(&a.join("borrar.md"), "original\n");
+    write(&a.join("img.png"), "PNG0");
+    connect(&a, &file_url(&remote)).unwrap();
+    let b = clone(t.path(), &remote, "b");
+
+    write(&b.join("nota.md"), "versión remota\n");
+    write(&b.join("borrar.md"), "editado en remoto\n");
+    write(&b.join("img.png"), "PNG-remote");
+    push_from(&b, "remote edits");
+
+    write(&a.join("nota.md"), "versión local\n");
+    std::fs::remove_file(a.join("borrar.md")).unwrap();
+    write(&a.join("img.png"), "PNG-local");
+    let rep = sync(&a).unwrap();
+    assert!(rep.pushed);
+    assert_eq!(rep.conflicts.len(), 3, "{rep:?}");
+
+    // Local versions in place, remote ones beside them.
+    assert_eq!(read(&a.join("nota.md")), "versión local\n");
+    assert_eq!(read(&a.join("img.png")), "PNG-local");
+    assert!(!a.join("borrar.md").exists());
+    let copies = conflict_copies(&a);
+    assert_eq!(copies.len(), 3, "{copies:?}");
+    let find = |prefix: &str, ext: &str| {
+        copies
+            .iter()
+            .find(|c| c.starts_with(prefix) && c.ends_with(ext))
+            .unwrap_or_else(|| panic!("{prefix}…{ext} in {copies:?}"))
+            .clone()
+    };
+    assert_eq!(read(&a.join(find("nota (", ".md"))), "versión remota\n");
+    assert_eq!(
+        read(&a.join(find("borrar (", ".md"))),
+        "editado en remoto\n"
+    );
+    assert_eq!(read(&a.join(find("img (", ".png"))), "PNG-remote");
+
+    // The resolution reached the remote and the other machine gets it cleanly.
+    let files = remote_files(&remote);
+    for c in &copies {
+        assert!(files.contains(c), "{c} not pushed: {files:?}");
+    }
+    git(&b, &["pull", "-q", "--no-rebase"]);
+    assert_eq!(read(&b.join("nota.md")), "versión local\n");
+    assert!(!operation_in_progress(&Git::new(&a).unwrap()));
+    assert_eq!(status(&a).dirty_files, 0);
+}
+
+#[test]
+fn modified_here_deleted_there_keeps_local() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let a = t.path().join("a");
+    write(&a.join("x.md"), "base\n");
+    connect(&a, &file_url(&remote)).unwrap();
+    let b = clone(t.path(), &remote, "b");
+    std::fs::remove_file(b.join("x.md")).unwrap();
+    push_from(&b, "delete");
+    write(&a.join("x.md"), "editado aquí\n");
+    let rep = sync(&a).unwrap();
+    assert!(rep.conflicts.is_empty());
+    assert_eq!(read(&a.join("x.md")), "editado aquí\n");
+    assert_eq!(remote_file(&remote, "x.md"), "editado aquí\n");
+}
+
+#[test]
+fn push_to_new_branch_on_empty_remote_after_init() {
+    // A repo the user already had, with no upstream, connected to an empty remote.
+    let t = tmp();
+    let remote = bare(t.path());
+    let a = t.path().join("a");
+    write(&a.join("n.md"), "n\n");
+    git(&a, &["init", "-q", "-b", "main"]);
+    git(&a, &["add", "-A"]);
+    git(&a, &["commit", "-q", "-m", "mine"]);
+    git(&a, &["remote", "add", "origin", &file_url(&remote)]);
+    let rep = sync(&a).unwrap();
+    assert!(rep.pushed && !rep.committed);
+    assert_eq!(remote_file(&remote, "n.md"), "n\n");
+    assert!(
+        git(&a, &["rev-parse", "--abbrev-ref", "@{u}"]).contains("origin/main"),
+        "upstream set"
+    );
+}
+
+#[test]
+fn nesting_is_detected() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let outer = t.path().join("outer");
+    write(&outer.join("a.md"), "a\n");
+    git(&outer, &["init", "-q"]);
+    let inner = outer.join("sub");
+    write(&inner.join("b.md"), "b\n");
+
+    let st = status(&inner);
+    assert!(!st.is_repo);
+    assert!(st
+        .nested_in
+        .as_deref()
+        .is_some_and(|p| same_path(p, &outer)));
+    match connect(&inner, &file_url(&remote)).unwrap_err().kind {
+        ErrorKind::Nested(p) => assert!(same_path(&p, &outer)),
+        k => panic!("{k:?}"),
+    }
+    assert!(matches!(
+        sync(&inner).unwrap_err().kind,
+        ErrorKind::Nested(_)
+    ));
+
+    // A folder that contains a repository below it.
+    let parent = t.path().join("parent");
+    let child = parent.join("deep/child");
+    write(&child.join("c.md"), "c\n");
+    git(&child, &["init", "-q"]);
+    match connect(&parent, &file_url(&remote)).unwrap_err().kind {
+        ErrorKind::NestedBelow(p) => assert!(same_path(&p, &child)),
+        k => panic!("{k:?}"),
+    }
+    assert!(!parent.join(".git").exists());
+    assert_eq!(repo_below(&child), None);
+}
+
+#[test]
+fn errors_are_mapped() {
+    let t = tmp();
+    let plain = t.path().join("plain");
+    write(&plain.join("a.md"), "a\n");
+    assert_eq!(sync(&plain).unwrap_err().kind, ErrorKind::NotRepo);
+    assert_eq!(
+        sync(&t.path().join("missing")).unwrap_err().kind,
+        ErrorKind::NotFolder
+    );
+
+    // No remote.
+    git(&plain, &["init", "-q"]);
+    assert_eq!(sync(&plain).unwrap_err().kind, ErrorKind::NoRemote);
+
+    // Remote that does not exist: the error says so and a fresh init is rolled back.
+    let fresh = t.path().join("fresh");
+    write(&fresh.join("a.md"), "a\n");
+    let missing = file_url(&t.path().join("nope.git"));
+    assert_eq!(
+        connect(&fresh, &missing).unwrap_err().kind,
+        ErrorKind::RepoNotFound
+    );
+    assert!(!fresh.join(".git").exists());
+    assert_eq!(
+        connect(&fresh, "no es un repo").unwrap_err().kind,
+        ErrorKind::BadRemote
+    );
+
+    // Detached HEAD.
+    let remote = bare(t.path());
+    let a = t.path().join("a");
+    write(&a.join("n.md"), "1\n");
+    connect(&a, &file_url(&remote)).unwrap();
+    write(&a.join("n.md"), "2\n");
+    sync(&a).unwrap();
+    git(&a, &["checkout", "-q", "--detach", "HEAD~1"]);
+    assert_eq!(sync(&a).unwrap_err().kind, ErrorKind::Detached);
+    git(&a, &["checkout", "-q", "main"]);
+
+    // Merge in progress.
+    let gd = a.join(".git");
+    std::fs::write(gd.join("MERGE_HEAD"), git(&a, &["rev-parse", "HEAD"])).unwrap();
+    assert_eq!(sync(&a).unwrap_err().kind, ErrorKind::InProgress);
+    std::fs::remove_file(gd.join("MERGE_HEAD")).unwrap();
+
+    // One operation per folder.
+    let lock = FolderLock::take(&a).unwrap();
+    assert!(is_busy(&a));
+    assert_eq!(sync(&a).unwrap_err().kind, ErrorKind::Busy);
+    drop(lock);
+    assert!(!is_busy(&a));
+    sync(&a).unwrap();
+
+    // Invalid names are refused before touching anything.
+    assert_eq!(
+        create_github_repo(&plain, "mal nombre", true, "")
+            .unwrap_err()
+            .kind,
+        ErrorKind::BadName
+    );
+}
+
+#[test]
+fn disconnect_keeps_git_unless_asked() {
+    let t = tmp();
+    let remote = bare(t.path());
+    let a = t.path().join("a");
+    write(&a.join("n.md"), "1\n");
+    connect(&a, &file_url(&remote)).unwrap();
+    assert!(status(&a).last_sync.is_some());
+    disconnect(&a, false).unwrap();
+    assert!(a.join(".git").is_dir());
+    assert!(status(&a).last_sync.is_none());
+    disconnect(&a, true).unwrap();
+    assert!(!a.join(".git").exists());
+    assert!(a.join("n.md").exists());
+    assert!(!status(&a).is_repo);
+}
+
+#[test]
+fn gitignore_is_written_once() {
+    let t = tmp();
+    assert!(ensure_gitignore(t.path()).unwrap());
+    assert!(!ensure_gitignore(t.path()).unwrap());
+    let g = read(&t.path().join(".gitignore"));
+    for p in [
+        ".obsidian/workspace*.json",
+        ".trash/",
+        "*.notas-tmp",
+        ".DS_Store",
+    ] {
+        assert!(g.contains(p), "{p}");
+    }
+}
+
+#[test]
+fn urls() {
+    for r in [
+        "https://github.com/Irico17/notas.git",
+        "https://github.com/Irico17/notas",
+        "git@github.com:Irico17/notas.git",
+        "ssh://git@github.com/Irico17/notas.git",
+        "https://x-access-token@github.com/Irico17/notas.git",
+    ] {
+        assert_eq!(
+            web_url(r).as_deref(),
+            Some("https://github.com/Irico17/notas"),
+            "{r}"
+        );
+    }
+    assert_eq!(web_url("https://gitlab.com/a/b.git"), None);
+    assert_eq!(web_url("file:///C:/x/remote.git"), None);
+    assert_eq!(
+        normalize_remote(" Irico17/notas ").unwrap(),
+        "https://github.com/Irico17/notas.git"
+    );
+    assert_eq!(
+        normalize_remote("https://github.com/a/b/").unwrap(),
+        "https://github.com/a/b"
+    );
+    assert_eq!(
+        normalize_remote("git@github.com:a/b.git").unwrap(),
+        "git@github.com:a/b.git"
+    );
+    assert!(normalize_remote("").is_err());
+    assert!(normalize_remote("a/b/c").is_err());
+    assert_eq!(
+        file_web_url("https://github.com/a/b", "main", "Diario/2026 12 17 ñ.md"),
+        "https://github.com/a/b/blob/main/Diario/2026%2012%2017%20%C3%B1.md"
+    );
+}
+
+#[test]
+fn conflict_names_are_unique() {
+    let t = tmp();
+    let n1 = conflict_name(t.path(), "dir/Nota.md");
+    assert!(
+        n1.starts_with("dir/Nota (confl") && n1.ends_with(").md"),
+        "{n1}"
+    );
+    write(&t.path().join(&n1), "x");
+    let n2 = conflict_name(t.path(), "dir/Nota.md");
+    assert_ne!(n1, n2);
+    assert!(n2.ends_with(" 2).md"), "{n2}");
+    let dot = conflict_name(t.path(), ".gitignore");
+    assert!(dot.starts_with(".gitignore (confl"), "{dot}");
+}

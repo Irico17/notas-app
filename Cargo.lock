@@ -2996,6 +2996,7 @@ dependencies = [
  "log",
  "notas-ai",
  "notas-core",
+ "notas-sync",
  "notas-voice",
  "rfd",
  "serde",
@@ -3028,6 +3029,22 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "unicode-normalization",
+]
+
+[[package]]
+name = "notas-sync"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "keyring",
+ "log",
+ "native-tls",
+ "notas-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq 2.12.1",
 ]
 
 [[package]]
