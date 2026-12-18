@@ -2,19 +2,27 @@ version: 2
 updates:
   - package-ecosystem: cargo
     directory: /
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 5
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
     groups:
-      dioxus:
-        patterns: ["dioxus*"]
+      cargo-minor:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
-    directory: /editor
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 5
-  - package-ecosystem: npm
-    directory: /apps/obsidian
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 5
+    directories: [/editor, /apps/obsidian]
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      npm-minor:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
+    groups:
+      actions:
+        patterns: ["*"]
