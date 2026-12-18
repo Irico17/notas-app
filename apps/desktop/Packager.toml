@@ -10,7 +10,7 @@
 name = "notas"
 product-name = "Notas"
 identifier = "app.notas.desktop"
-version = "0.2.0"
+version = "0.3.0"
 description = "Notas rápidas con dictado local en vivo e integración con Obsidian"
 authors = ["Cristhofer Alegre"]
 license-file = "../../LICENSE-MIT"

@@ -4,15 +4,24 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.3.0] - 2026-12-18
+
 ### Añadido
+- Búsqueda rápida (Ctrl+O / Ctrl+P): salta a cualquier nota con búsqueda difusa (sin importar tildes ni mayúsculas); `>` lista los comandos, `#` busca dentro del texto y Shift+Enter crea una nota con el nombre escrito.
+- Plantillas: «Nueva nota desde plantilla» (Ctrl+Shift+N) e «Insertar plantilla», con las variables de Obsidian (`{{title}}`, `{{date}}`, `{{time}}`, `{{date:YYYY-MM-DD}}`, `{{date+7d}}`), carpeta de plantillas configurable y plantilla por carpeta.
+- Imágenes: pegar o arrastrar imágenes las guarda en la carpeta de adjuntos (la de Obsidian si está configurada, si no `Adjuntos`) y se muestran dentro del editor.
+- Historial de versiones de una nota (menú de la nota): lista de versiones de git con las diferencias y restauración deshacible con Ctrl+Z; nunca reescribe el historial.
 - «Clonar desde GitHub» (barra lateral, tarjeta de bienvenida del primer arranque, lista vacía y Ajustes › Sincronización): trae un repositorio de notas que ya tienes (URL, `usuario/repo` o la lista de tus repositorios), elige ubicación y nombre de carpeta, úsalo como carpeta de notas o como bóveda de Obsidian (la añade a `obsidian.json` y opcionalmente la abre en Obsidian), con sincronización automática y progreso cancelable. `notas-sync::clone_repo` deshace la carpeta si el clon falla.
 - Hoja de sincronización: «Abrir en Obsidian» / «Registrar en Obsidian» para carpetas conectadas.
+- Aviso de actualizaciones: Notas consulta `releases/latest` de GitHub (una petición, ~30 s después de abrir y como máximo cada 24 h; se desactiva en Ajustes › Acerca de) y, si hay una versión nueva, muestra una tarjeta («Ver novedades», «Descargar e instalar», «Omitir esta versión») y un elemento «Hay una actualización» en la bandeja. En Windows descarga el instalador, verifica su SHA-256 con `SHA256SUMS.txt` de la misma versión y lo ejecuta; en macOS/Linux abre la página de la versión. Botón «Buscar ahora» y hora de la última búsqueda. Sin telemetría.
 - Las carpetas sincronizadas que no son bóvedas de Obsidian aparecen en la barra lateral.
 - Variables para pruebas y uso portátil: `NOTAS_OBSIDIAN_CONFIG` (ruta de `obsidian.json`), `NOTAS_NOTES_DIR` (carpeta propia), `NOTAS_OBSIDIAN_INSTALLED=0|1`.
 
 ### Cambiado
 - Con `NOTAS_CONFIG_DIR` definido, el perfil de WebView2 se guarda en `<NOTAS_CONFIG_DIR>/webview` (una instancia de prueba ya no comparte perfil con la instalada).
-- Aviso de actualizaciones: Notas consulta `releases/latest` de GitHub (una petición, ~30 s después de abrir y como máximo cada 24 h; se desactiva en Ajustes › Acerca de) y, si hay una versión nueva, muestra una tarjeta («Ver novedades», «Descargar e instalar», «Omitir esta versión») y un elemento «Hay una actualización» en la bandeja. En Windows descarga el instalador, verifica su SHA-256 con `SHA256SUMS.txt` de la misma versión y lo ejecuta; en macOS/Linux abre la página de la versión. Botón «Buscar ahora» y hora de la última búsqueda. Sin telemetría.
+
+### Corregido
+- Editor: al abrir o recargar una nota con finales de línea CRLF ya no aparece «Selection points outside of document».
 
 ## [0.2.0] - 2026-12-18
 

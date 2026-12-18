@@ -1,7 +1,7 @@
 {
   "id": "notas-quick",
   "name": "Notas — captura rápida",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "minAppVersion": "1.5.0",
   "description": "Quick capture to a new note, the daily note, an inbox or any note, with optional offline dictation through the Notas desktop app.",
   "author": "Cristhofer Alegre",
