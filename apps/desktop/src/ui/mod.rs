@@ -7,6 +7,7 @@ pub mod settings;
 pub mod sidebar;
 pub mod sync_sheet;
 pub mod toast;
+pub mod update_banner;
 
 /// `base` plus each class whose flag is set.
 pub fn cls(base: &str, extra: &[(bool, &str)]) -> String {

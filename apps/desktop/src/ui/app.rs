@@ -23,6 +23,7 @@ use crate::ui::settings::SettingsSheet;
 use crate::ui::sidebar::Sidebar;
 use crate::ui::sync_sheet::SyncSheetView;
 use crate::ui::toast::Toasts;
+use crate::ui::update_banner::UpdateBanner;
 
 fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
@@ -144,6 +145,7 @@ pub fn App() -> Element {
             sync: Signal::new(Default::default()),
             sync_sheet: Signal::new(None),
             sync_account: Signal::new(None),
+            update: Signal::new(UpdateUi::default()),
         }
     });
 
@@ -185,6 +187,7 @@ pub fn App() -> Element {
         crate::sync::set_targets(targets);
     });
     use_hook(move || crate::sync::refresh_all(state));
+    use_hook(move || crate::update::start(state));
 
     // Theme, appearance and language → page attributes and native title bar.
     use_effect(move || actions::apply_theme(state));
@@ -198,6 +201,13 @@ pub fn App() -> Element {
             let lang = state.lang();
             if let Some(t) = tray_icon.as_ref() {
                 t.relabel(lang);
+                let v = state
+                    .update
+                    .read()
+                    .available
+                    .as_ref()
+                    .map(|r| r.version.clone());
+                t.set_update(lang, v.as_deref());
             }
             let ph = if state.selected.peek().is_none() {
                 tr(lang, "ph_compose")
@@ -349,6 +359,7 @@ pub fn App() -> Element {
         if state.sync_sheet.read().is_some() {
             SyncSheetView {}
         }
+        UpdateBanner {}
         Toasts {}
     }
 }

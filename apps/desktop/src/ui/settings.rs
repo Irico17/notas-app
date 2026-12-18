@@ -653,6 +653,7 @@ fn AboutTab() -> Element {
                 div { class: "field-hint", {trf(lang, "version", &[env!("CARGO_PKG_VERSION")])} }
             }
         }
+        UpdatesSection {}
         div { class: "sheet-section", {tr(lang, "privacy")} }
         p { class: "about-text", {tr(lang, "privacy_text")} }
         div { class: "sheet-section", {tr(lang, "licenses")} }
@@ -661,6 +662,48 @@ fn AboutTab() -> Element {
             button { class: "btn", onclick: |_| system::open_url("https://github.com/Irico17/notas-app/blob/main/NOTICE.md"), Icon { name: "globe", class: "icon-sm" } {tr(lang, "third_party")} }
             button { class: "btn", onclick: |_| system::open_url("https://github.com/Irico17/notas-app"), Icon { name: "share", class: "icon-sm" } {tr(lang, "source_code")} }
             button { class: "btn btn-ghost", onclick: move |_| system::reveal(&cfg.join("notas.log")), Icon { name: "reveal", class: "icon-sm" } {tr(lang, "open_logs")} }
+        }
+    }
+}
+
+#[component]
+fn UpdatesSection() -> Element {
+    let state = use_app();
+    let lang = state.lang();
+    let (on, last) = {
+        let s = state.settings.read();
+        (s.check_updates, s.last_update_check_ms)
+    };
+    let ui = state.update.read().clone();
+    let status = if ui.checking {
+        tr(lang, "checking").to_string()
+    } else if let Some(r) = ui.available.as_ref() {
+        trf(lang, "update_available_about", &[&r.version])
+    } else {
+        match ui.note {
+            Some(UpdateNote::UpToDate) => tr(lang, "up_to_date").to_string(),
+            Some(UpdateNote::Failed) => tr(lang, "check_failed").to_string(),
+            None => match crate::update::last_checked(last) {
+                Some(t) => trf(lang, "last_checked", &[&t]),
+                None => tr(lang, "never_checked").to_string(),
+            },
+        }
+    };
+    let last_line = crate::update::last_checked(last).map(|t| trf(lang, "last_checked", &[&t]));
+    rsx! {
+        div { class: "sheet-section", {tr(lang, "section_updates")} }
+        Field { label: tr(lang, "check_updates").to_string(), hint: Some(tr(lang, "check_updates_hint").to_string()),
+            input { r#type: "checkbox", class: "switch", checked: on, "aria-label": tr(lang, "check_updates"),
+                onchange: move |e| { let v = e.checked(); state.update_settings(|s| s.check_updates = v); } }
+        }
+        Field { label: tr(lang, "check_now").to_string(), hint: Some(status),
+            button { class: "btn", disabled: ui.checking, onclick: move |_| crate::update::check_now(state, true),
+                Icon { name: "download", class: "icon-sm" } {tr(lang, if ui.checking { "checking" } else { "check_now" })} }
+        }
+        if ui.note.is_some() {
+            if let Some(l) = last_line {
+                div { class: "field-hint", "{l}" }
+            }
         }
     }
 }

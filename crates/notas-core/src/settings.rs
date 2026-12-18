@@ -251,6 +251,12 @@ pub struct Settings {
     pub side_collapsed: bool,
     /// Folders synced with GitHub (desktop).
     pub sync: Vec<SyncTarget>,
+    /// Look for new releases on GitHub (one request, at most every 24 h; desktop).
+    pub check_updates: bool,
+    /// Time of the last successful update check (ms since the Unix epoch, 0 = never).
+    pub last_update_check_ms: i64,
+    /// Release the user chose to skip (e.g. `"0.3.0"`); empty = none.
+    pub skipped_update: String,
     /// Unknown keys, preserved.
     #[serde(flatten)]
     pub extra: Extra,
@@ -276,6 +282,9 @@ impl Default for Settings {
             new_note_folder: String::new(),
             side_collapsed: false,
             sync: Vec::new(),
+            check_updates: true,
+            last_update_check_ms: 0,
+            skipped_update: String::new(),
             extra: Extra::new(),
         }
     }
@@ -319,6 +328,9 @@ lenient_struct!(Settings {
     new_note_folder,
     side_collapsed,
     sync,
+    check_updates,
+    last_update_check_ms,
+    skipped_update,
 });
 
 impl Settings {
@@ -468,6 +480,17 @@ mod tests {
             ("Cosas.md", "N")
         );
         assert!(s.side_collapsed && s.voice.keep_audio && !s.voice.bridge_enabled);
+        assert!(s.extra.is_empty());
+    }
+
+    #[test]
+    fn update_fields() {
+        let s = Settings::default();
+        assert!(s.check_updates && s.last_update_check_ms == 0 && s.skipped_update.is_empty());
+        let s = Settings::from_json(
+            r#"{"check_updates":false,"last_update_check_ms":5,"skipped_update":"0.3.0"}"#,
+        );
+        assert!(!s.check_updates && s.last_update_check_ms == 5 && s.skipped_update == "0.3.0");
         assert!(s.extra.is_empty());
     }
 

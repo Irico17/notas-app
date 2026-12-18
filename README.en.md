@@ -65,7 +65,7 @@ On macOS, `Ctrl` in in-app shortcuts maps to `⌘`.
 
 ## Privacy
 
-Your notes and audio never leave your machine. The only exception is AI, if you enable it: the text you send to an action goes to Anthropic (through the Claude Code CLI or the API with your key). If you connect a folder to GitHub, only that folder is pushed to that repository (private by default). There is no telemetry. Voice models are downloaded once from Hugging Face and recognition is 100% local. See [NOTICE.md](NOTICE.md) and [SECURITY.md](SECURITY.md).
+Your notes and audio never leave your machine. The only exception is AI, if you enable it: the text you send to an action goes to Anthropic (through the Claude Code CLI or the API with your key). If you connect a folder to GitHub, only that folder is pushed to that repository (private by default). There is no telemetry. Notas asks GitHub whether a newer version exists (a single `GET` to the releases API, at most every 24 hours, sending nothing about you; turn it off in Settings › About › Check for updates). If there is one, it shows a card and a tray item; on Windows it can download the installer and verify its SHA-256 before running it. Voice models are downloaded once from Hugging Face and recognition is 100% local. See [NOTICE.md](NOTICE.md) and [SECURITY.md](SECURITY.md).
 
 ## Build from source
 

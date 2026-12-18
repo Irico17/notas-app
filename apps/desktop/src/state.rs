@@ -196,6 +196,27 @@ pub struct SyncSheet {
     pub repos: Option<Result<Vec<notas_sync::RemoteRepo>, String>>,
 }
 
+/// Result note of a manual update check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateNote {
+    UpToDate,
+    Failed,
+}
+
+/// Update notice state (see `update.rs`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct UpdateUi {
+    pub checking: bool,
+    /// A newer release exists.
+    pub available: Option<crate::update::Release>,
+    /// The banner was closed for this session (the tray item stays).
+    pub dismissed: bool,
+    /// Installer download in progress (done, total bytes).
+    pub download: Option<(u64, u64)>,
+    pub error: Option<String>,
+    pub note: Option<UpdateNote>,
+}
+
 /// Microphone test in settings.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MicTest {
@@ -273,6 +294,7 @@ pub struct AppState {
     pub sync: Signal<std::collections::BTreeMap<String, FolderSync>>,
     pub sync_sheet: Signal<Option<SyncSheet>>,
     pub sync_account: Signal<Option<SyncAccount>>,
+    pub update: Signal<UpdateUi>,
 }
 
 impl AppState {

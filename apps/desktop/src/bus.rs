@@ -23,6 +23,8 @@ pub enum AppEvent {
     TraySync,
     /// The sync scheduler says this folder is due.
     SyncDue(String),
+    /// Update check / download event (see `update.rs`).
+    Update(crate::update::UpdateEvent),
     /// Tray: "Salir".
     Quit,
     /// A live dictation event of session `id`.

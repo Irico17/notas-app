@@ -18,6 +18,7 @@ mod sync;
 mod system;
 mod tray;
 mod ui;
+mod update;
 mod voice;
 mod ws_bridge;
 
