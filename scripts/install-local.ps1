@@ -36,6 +36,8 @@ if ($ReplaceCaptura) {
 
 # Close any running Notas so its files can be replaced.
 Get-Process -Name 'notas' -ErrorAction SilentlyContinue | Stop-Process -Force
+# Wait until it is gone: Windows keeps the .exe locked for a moment after the kill.
+Get-Process -Name 'notas' -ErrorAction SilentlyContinue | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 400
 
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
