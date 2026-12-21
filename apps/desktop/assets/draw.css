@@ -1,0 +1,195 @@
+/* Drawings (editor/src/draw.js): the whiteboard overlay and inline drawings in notes.
+   Shapes carry color roles (k-* stroke, t-* text, f-* soft fill); here each role maps to the
+   theme, so a drawing follows light / dark and the three designs. */
+
+:root, :root[data-appearance="light"] {
+  --nd-red: #c62f2a;
+  --nd-orange: #b45309;
+  --nd-green: #227a45;
+  --nd-blue: #1e63c4;
+  --nd-purple: #7a45c9;
+}
+:root[data-appearance="dark"] {
+  --nd-red: #f2817a;
+  --nd-orange: #f3a95e;
+  --nd-green: #6fcf8f;
+  --nd-blue: #82b4ff;
+  --nd-purple: #c3a1f5;
+}
+:root {
+  --nd-ink: var(--fg);
+  --nd-accent: var(--accent);
+}
+
+.notas-drawing .k-ink { stroke: var(--nd-ink); }
+.notas-drawing .k-accent { stroke: var(--nd-accent); }
+.notas-drawing .k-red { stroke: var(--nd-red); }
+.notas-drawing .k-orange { stroke: var(--nd-orange); }
+.notas-drawing .k-green { stroke: var(--nd-green); }
+.notas-drawing .k-blue { stroke: var(--nd-blue); }
+.notas-drawing .k-purple { stroke: var(--nd-purple); }
+.notas-drawing .t-ink, .nd-dot.t-ink { fill: var(--nd-ink); background: var(--nd-ink); }
+.notas-drawing .t-accent, .nd-dot.t-accent { fill: var(--nd-accent); background: var(--nd-accent); }
+.notas-drawing .t-red, .nd-dot.t-red { fill: var(--nd-red); background: var(--nd-red); }
+.notas-drawing .t-orange, .nd-dot.t-orange { fill: var(--nd-orange); background: var(--nd-orange); }
+.notas-drawing .t-green, .nd-dot.t-green { fill: var(--nd-green); background: var(--nd-green); }
+.notas-drawing .t-blue, .nd-dot.t-blue { fill: var(--nd-blue); background: var(--nd-blue); }
+.notas-drawing .t-purple, .nd-dot.t-purple { fill: var(--nd-purple); background: var(--nd-purple); }
+.notas-drawing .f-ink { fill: var(--nd-ink); fill-opacity: .12; }
+.notas-drawing .f-accent { fill: var(--nd-accent); fill-opacity: .16; }
+.notas-drawing .f-red { fill: var(--nd-red); fill-opacity: .14; }
+.notas-drawing .f-orange { fill: var(--nd-orange); fill-opacity: .14; }
+.notas-drawing .f-green { fill: var(--nd-green); fill-opacity: .14; }
+.notas-drawing .f-blue { fill: var(--nd-blue); fill-opacity: .14; }
+.notas-drawing .f-purple { fill: var(--nd-purple); fill-opacity: .14; }
+.notas-drawing .nf { fill: none; }
+.notas-drawing text { font-family: var(--font-ui); stroke: none; }
+
+/* ---- inline drawing in a note ---- */
+.cm-drawing {
+  display: inline-block;
+  max-width: 100%;
+  margin: 6px 0;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  vertical-align: top;
+  line-height: 0;
+  transition: border-color .12s, background-color .12s;
+}
+.cm-drawing:hover, .cm-drawing:focus-visible {
+  border-color: var(--border);
+  background: var(--bg-hover);
+  outline: none;
+}
+.cm-drawing svg { display: block; max-width: 100%; height: auto; }
+.cm-drawing-wrap { position: relative; display: inline-block; max-width: 100%; vertical-align: top; }
+.cm-drawing-edit {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 3px 9px;
+  font: 600 11.5px/1.4 var(--font-ui);
+  color: var(--fg-muted);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s;
+}
+.cm-drawing:hover + .cm-drawing-edit, .cm-drawing:focus-visible + .cm-drawing-edit { opacity: 1; }
+
+/* ---- whiteboard overlay ---- */
+.nd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+  color: var(--fg);
+  font: 13px/1.3 var(--font-ui);
+}
+.nd-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+.nd-group { display: flex; align-items: center; gap: 2px; }
+.nd-sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+.nd-grow { flex: 1; }
+.nd-btn, .nd-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 7px;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.nd-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.nd-btn:hover:not(:disabled), .nd-swatch:hover { background: var(--bg-hover); color: var(--fg); }
+.nd-btn[aria-pressed="true"], .nd-btn[aria-checked="true"] { background: var(--accent-soft); color: var(--accent-fg); border-color: var(--accent); }
+.nd-btn:disabled { opacity: .35; cursor: default; }
+.nd-btn:focus-visible, .nd-swatch:focus-visible, .nd-text-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nd-fill span { font-size: 12px; }
+.nd-swatch { padding: 0; width: 28px; min-width: 28px; }
+.nd-swatch[aria-checked="true"] { border-color: var(--fg-muted); }
+.nd-dot { width: 16px; height: 16px; border-radius: 50%; display: block; }
+.nd-text-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--fg);
+  font: 600 13px var(--font-ui);
+  cursor: pointer;
+}
+.nd-text-btn:hover { background: var(--bg-hover); }
+.nd-primary { background: var(--accent); border-color: var(--accent); color: var(--fg-on-accent); }
+.nd-primary:hover { background: var(--accent); filter: brightness(1.06); }
+
+.nd-stage {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  background-color: var(--bg-editor);
+  background-image: radial-gradient(circle, var(--border) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  cursor: crosshair;
+}
+.nd-stage[data-tool="select"] { cursor: default; }
+.nd-stage[data-tool="text"] { cursor: text; }
+.nd-stage.is-panning { cursor: grab; }
+.nd-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.nd-canvas text { user-select: none; }
+.nd-hit { stroke: transparent; fill: none; pointer-events: stroke; }
+.nd-hit-box { fill: transparent; pointer-events: all; }
+.nd-stage[data-tool]:not([data-tool="select"]) .nd-hit { pointer-events: none; }
+.nd-selbox { fill: none; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
+.nd-handle { fill: var(--bg-elev); stroke: var(--accent); cursor: nwse-resize; }
+.nd-handle[data-handle="ne"], .nd-handle[data-handle="sw"] { cursor: nesw-resize; }
+.nd-handle[data-handle="p1"], .nd-handle[data-handle="p2"] { cursor: move; }
+.nd-textedit {
+  position: absolute;
+  min-width: 60px;
+  padding: 0;
+  margin: 0;
+  border: 1px dashed var(--accent);
+  outline: none;
+  background: transparent;
+  color: var(--nd-ink);
+  font-family: var(--font-ui);
+  line-height: 1.3;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+}
+.nd-textedit[data-color="accent"] { color: var(--nd-accent); }
+.nd-textedit[data-color="red"] { color: var(--nd-red); }
+.nd-textedit[data-color="orange"] { color: var(--nd-orange); }
+.nd-textedit[data-color="green"] { color: var(--nd-green); }
+.nd-textedit[data-color="blue"] { color: var(--nd-blue); }
+.nd-textedit[data-color="purple"] { color: var(--nd-purple); }
+.nd-hint {
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--fg-faint);
+  font-size: 12px;
+}
+.nd-hint.is-alert { color: var(--danger); }

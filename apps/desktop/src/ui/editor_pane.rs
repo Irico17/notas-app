@@ -52,6 +52,7 @@ pub fn EditorPane() -> Element {
     };
     let popover = state.popover.read().clone();
     let dictation = state.dictation.read().clone();
+    let voice_note = (state.voice_note)();
     let ai_ui = state.ai.read().clone();
     let model = state.model.read().clone();
     let is_obsidian = vault.as_ref().is_some_and(|v| v.is_obsidian());
@@ -186,8 +187,9 @@ pub fn EditorPane() -> Element {
 
             div { class: "toolbar",
                 button {
-                    class: cls("tool", &[(dictation.active(), "is-recording")]),
+                    class: cls("tool", &[(dictation.active() && !voice_note, "is-recording")]),
                     title: tr(lang, "dictate_hint"),
+                    disabled: dictation.active() && voice_note,
                     onclick: move |_| actions::toggle_dictation(state),
                     Icon { name: "mic" }
                     span {
@@ -198,6 +200,14 @@ pub fn EditorPane() -> Element {
                             Dictation::Idle => tr(lang, "dictate").to_string(),
                         }
                     }
+                }
+                button {
+                    class: cls("tool", &[(dictation.active() && voice_note, "is-recording")]),
+                    title: tr(lang, "voice_note_hint"),
+                    disabled: dictation.active() && !voice_note,
+                    onclick: move |_| actions::toggle_voice_note(state),
+                    Icon { name: "voice-note" }
+                    span { {tr(lang, "voice_note")} }
                 }
                 button {
                     class: "tool",
@@ -212,6 +222,13 @@ pub fn EditorPane() -> Element {
                     onclick: move |_| actions::pick_image(state),
                     Icon { name: "photo" }
                     span { {tr(lang, "image")} }
+                }
+                button {
+                    class: "tool",
+                    title: tr(lang, "drawing_hint"),
+                    onclick: move |_| actions::new_drawing(state),
+                    Icon { name: "draw" }
+                    span { {tr(lang, "drawing")} }
                 }
                 span { class: "anchor",
                     button {
@@ -708,12 +725,15 @@ fn DictationPill() -> Element {
     let label = match d {
         Dictation::Starting(_) => tr(lang, "mic_starting"),
         Dictation::Stopping(_) => tr(lang, "mic_stopping"),
+        _ if (state.voice_note)() => tr(lang, "recording_voice_note"),
         _ => tr(lang, "listening"),
     };
-    let keep = state.settings.read().voice.keep_audio;
+    let note = (state.voice_note)();
+    let keep = state.settings.read().voice.keep_audio && !note;
+    let mic_icon: &'static str = if note { "voice-note" } else { "mic" };
     rsx! {
         div { class: "dictation-pill", role: "status",
-            span { class: "dictation-mic", Icon { name: "mic" } }
+            span { class: "dictation-mic", Icon { name: mic_icon } }
             span { class: "dictation-label", "{label}" }
             span { class: "dictation-time", {fmt_elapsed((state.elapsed)())} }
             if keep { span { class: "chip", {tr(lang, "recording_audio")} } }

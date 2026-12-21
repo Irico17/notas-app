@@ -1,6 +1,8 @@
 // Obsidian-like live preview: hides Markdown syntax on lines that do not hold the
 // cursor and renders the result (headings, bold, checkboxes, images, audio, links...).
 import { Decoration, ViewPlugin, WidgetType, EditorView } from "@codemirror/view";
+import { StateEffect } from "@codemirror/state";
+import { isDrawing, inlineSvg } from "./draw.js";
 import { syntaxTree } from "@codemirror/language";
 import { StateField } from "@codemirror/state";
 
@@ -11,17 +13,95 @@ let resolveMedia = () => null;
 export function setMediaResolver(fn) { resolveMedia = fn; }
 const MISSING = { es: "Imagen no encontrada: ", en: "Image not found: " };
 let missingLabel = MISSING.es;
-export function setPreviewLang(lang) { missingLabel = MISSING[lang] || MISSING.es; }
+const AUDIO_LABELS = { es: { play: "Reproducir", pause: "Pausar" }, en: { play: "Play", pause: "Pause" } };
+let audioLabels = AUDIO_LABELS.es;
+const labels = () => audioLabels;
+export function setPreviewLang(lang) {
+  missingLabel = MISSING[lang] || MISSING.es;
+  audioLabels = AUDIO_LABELS[lang] || AUDIO_LABELS.es;
+  editLabel = EDIT_LABEL[lang] || EDIT_LABEL.es;
+}
 
 const MIC_SVG =
   '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" ' +
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/>' +
   '<path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 
+// ---- drawings (SVG made by the whiteboard) ----
+// Shown inline so their colors follow the theme; a click reopens the board.
+const drawingText = new Map(); // embed name -> svg text just saved (newer than the file cache)
+const drawingVer = new Map(); // embed name -> bumped on save, so widgets redraw
+let onDrawingClick = null; // (embedName, svgText) => void
+export function setDrawingHandler(fn) { onDrawingClick = fn; }
+/** A drawing was saved as `name`: redraw its embeds with `svg`. */
+export const refreshEmbeds = StateEffect.define();
+export function drawingSaved(view, name, svg) {
+  drawingText.set(name, svg);
+  drawingVer.set(name, (drawingVer.get(name) || 0) + 1);
+  view.dispatch({ effects: refreshEmbeds.of(name) });
+}
+const EDIT_LABEL = { es: "Editar dibujo", en: "Edit drawing" };
+let editLabel = EDIT_LABEL.es;
+
+function showDrawing(wrap, src, text) {
+  const svg = inlineSvg(text);
+  if (!svg) return false;
+  wrap.className = "cm-drawing-wrap";
+  wrap.replaceChildren();
+  const box = document.createElement("span");
+  box.className = "cm-drawing notas-drawing";
+  box.tabIndex = 0;
+  box.setAttribute("role", "button");
+  box.setAttribute("aria-label", `${editLabel}: ${src}`);
+  box.title = editLabel;
+  box.appendChild(svg);
+  const vb = (svg.getAttribute("viewBox") || "").split(/\s+/).map(Number);
+  if (vb.length === 4 && vb[2] > 0) svg.style.width = Math.round(vb[2]) + "px";
+  const tag = document.createElement("span");
+  tag.className = "cm-drawing-edit";
+  tag.textContent = editLabel;
+  wrap.append(box, tag);
+  const openIt = (e) => { e.preventDefault(); e.stopPropagation(); onDrawingClick && onDrawingClick(src, drawingText.get(src) || text, box); };
+  box.addEventListener("mousedown", (e) => e.preventDefault());
+  box.addEventListener("click", openIt);
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") openIt(e); });
+  return true;
+}
+
 class ImageWidget extends WidgetType {
-  constructor(src, width) { super(); this.src = src; this.width = width; }
-  eq(o) { return o.src === this.src && o.width === this.width; }
+  constructor(src, width) { super(); this.src = src; this.width = width; this.ver = drawingVer.get(src) || 0; }
+  eq(o) { return o.src === this.src && o.width === this.width && o.ver === this.ver; }
   toDOM() {
+    if (/\.svg$/i.test(this.src) && !/^(https?:|data:|blob:)/.test(this.src)) return this.svgDOM();
+    return this.imgDOM();
+  }
+  svgDOM() {
+    const wrap = document.createElement("span");
+    wrap.className = "cm-embed";
+    const missing = () => { wrap.classList.add("cm-embed-missing"); wrap.textContent = missingLabel + this.src; };
+    const fallback = (url) => {
+      if (!url) return missing();
+      const img = document.createElement("img");
+      img.alt = this.src;
+      if (this.width) { img.style.width = this.width + "px"; img.style.maxHeight = "none"; }
+      img.addEventListener("error", missing, { once: true });
+      img.src = url;
+      wrap.replaceChildren(img);
+    };
+    const fresh = drawingText.get(this.src);
+    if (fresh && showDrawing(wrap, this.src, fresh)) return wrap;
+    Promise.resolve(resolveMedia(this.src)).then(async (url) => {
+      if (!url) return missing();
+      let text = null;
+      try {
+        const r = await fetch(url, { cache: "no-store" });
+        if (r.ok) text = await r.text();
+      } catch { /* fall back to <img> */ }
+      if (!(text && isDrawing(text) && showDrawing(wrap, this.src, text))) fallback(url);
+    }).catch(missing);
+    return wrap;
+  }
+  imgDOM() {
     const wrap = document.createElement("span");
     wrap.className = "cm-embed";
     const img = document.createElement("img");
@@ -45,25 +125,120 @@ class ImageWidget extends WidgetType {
 const IMG_RE = /!\[\[([^\]|\n]+?\.(?:png|jpe?g|gif|webp|bmp|svg|avif))(?:\|(\d+)(?:x\d+)?)?\]\]/gi;
 const AUDIO_RE = /!\[\[([^\]|\n]+?\.(?:webm|mp3|m4a|wav|ogg|oga|flac))(?:\|[^\]\n]*)?\]\]/gi;
 
-// ![[voice note.webm]] -> audio player
+// ![[voice note.wav]] -> Apple Notes-like card: round play button, the waveform (filled as
+// it plays, click/drag to seek), elapsed / total time. Colors come from the theme (--ed-*).
+const BARS = 56;
+const peaksCache = new Map(); // url -> Promise<number[]>
+function peaksOf(url) {
+  if (!peaksCache.has(url)) {
+    peaksCache.set(url, (async () => {
+      const buf = await (await fetch(url)).arrayBuffer();
+      const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      const audio = await new AC(1, 2, 44100).decodeAudioData(buf);
+      const data = audio.getChannelData(0);
+      const step = Math.max(1, Math.floor(data.length / BARS));
+      const out = [];
+      for (let b = 0; b < BARS; b++) {
+        let peak = 0;
+        for (let k = b * step, end = Math.min(data.length, k + step); k < end; k += 16) peak = Math.max(peak, Math.abs(data[k]));
+        out.push(peak);
+      }
+      const max = Math.max(0.01, ...out);
+      return out.map((v) => Math.max(0.08, Math.sqrt(v / max)));
+    })().catch(() => null));
+  }
+  return peaksCache.get(url);
+}
+const fmtTime = (t) => {
+  if (!isFinite(t) || t < 0) t = 0;
+  const s = Math.round(t);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
+const PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>';
+let playing = null; // the audio element playing now (one at a time)
 class AudioWidget extends WidgetType {
   constructor(src) { super(); this.src = src; }
   eq(o) { return o.src === this.src; }
   toDOM() {
     const wrap = document.createElement("span");
     wrap.className = "cm-audio";
-    const label = document.createElement("span");
-    label.className = "cm-audio-name";
-    label.innerHTML = MIC_SVG;
-    label.append(document.createTextNode(this.src.replace(/\.[^.]+$/, "")));
+    wrap.setAttribute("contenteditable", "false");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cm-audio-play";
+    btn.innerHTML = PLAY;
+    btn.setAttribute("aria-label", labels().play);
+    const mid = document.createElement("span");
+    mid.className = "cm-audio-mid";
+    const name = document.createElement("span");
+    name.className = "cm-audio-name";
+    name.textContent = this.src.split("/").pop().replace(/\.[^.]+$/, "");
+    const wave = document.createElement("span");
+    wave.className = "cm-audio-wave";
+    for (let b = 0; b < BARS; b++) {
+      const bar = document.createElement("i");
+      bar.style.height = "22%";
+      wave.appendChild(bar);
+    }
+    mid.append(name, wave);
+    const time = document.createElement("span");
+    time.className = "cm-audio-time";
+    time.textContent = "0:00";
     const audio = document.createElement("audio");
-    audio.controls = true;
     audio.preload = "metadata";
-    wrap.append(label, audio);
+    wrap.append(btn, mid, time, audio);
+
+    const bars = [...wave.children];
+    const paint = () => {
+      const d = audio.duration, p = isFinite(d) && d > 0 ? audio.currentTime / d : 0;
+      const n = Math.round(p * BARS);
+      bars.forEach((b, k) => b.classList.toggle("on", k < n));
+      time.textContent = audio.paused && audio.currentTime === 0 ? fmtTime(d) : `${fmtTime(audio.currentTime)} / ${fmtTime(d)}`;
+    };
+    const setBtn = () => {
+      const on = !audio.paused;
+      btn.innerHTML = on ? PAUSE : PLAY;
+      btn.setAttribute("aria-label", on ? labels().pause : labels().play);
+      wrap.classList.toggle("is-playing", on);
+    };
+    audio.addEventListener("loadedmetadata", paint);
+    audio.addEventListener("timeupdate", paint);
+    audio.addEventListener("play", setBtn);
+    audio.addEventListener("pause", setBtn);
+    audio.addEventListener("ended", () => { audio.currentTime = 0; setBtn(); paint(); });
+    btn.addEventListener("mousedown", (e) => e.preventDefault());
+    btn.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (!audio.src) return;
+      if (audio.paused) {
+        if (playing && playing !== audio) playing.pause();
+        playing = audio;
+        audio.play().catch(() => {});
+      } else audio.pause();
+    });
+    const seek = (e) => {
+      const r = wave.getBoundingClientRect();
+      const d = audio.duration;
+      if (!isFinite(d) || r.width <= 0) return;
+      audio.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * d;
+      paint();
+    };
+    wave.addEventListener("mousedown", (e) => {
+      e.preventDefault(); e.stopPropagation(); seek(e);
+      const move = (ev) => seek(ev);
+      const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
+      window.addEventListener("mousemove", move);
+      window.addEventListener("mouseup", up);
+    });
+    const fail = () => { wrap.classList.add("cm-embed-missing"); btn.disabled = true; name.textContent = missingLabel + this.src; };
     Promise.resolve(resolveMedia(this.src)).then((url) => {
-      if (url) audio.src = url;
-      else { wrap.classList.add("cm-embed-missing"); audio.remove(); }
-    }).catch(() => { wrap.classList.add("cm-embed-missing"); audio.remove(); });
+      if (!url) return fail();
+      audio.src = url;
+      peaksOf(url).then((peaks) => {
+        if (peaks) bars.forEach((b, k) => { b.style.height = Math.round(peaks[k] * 100) + "%"; });
+      });
+    }).catch(fail);
     return wrap;
   }
   ignoreEvent() { return true; }
@@ -345,6 +520,7 @@ export const livePreview = ViewPlugin.fromClass(
     set(r) { this.decorations = r.all; this.atomic = r.atomic; }
     update(u) {
       if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged ||
+          u.transactions.some((t) => t.effects.some((e) => e.is(refreshEmbeds))) ||
           syntaxTree(u.startState) !== syntaxTree(u.state)) {
         this.set(build(u.view));
       }

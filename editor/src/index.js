@@ -16,7 +16,8 @@ import { rust } from "@codemirror/lang-rust";
 import { css } from "@codemirror/lang-css";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
-import { livePreview, tablePreview, insertTable, setMediaResolver, setPreviewLang } from "./livepreview.js";
+import { livePreview, tablePreview, insertTable, setMediaResolver, setPreviewLang, setDrawingHandler, drawingSaved } from "./livepreview.js";
+import { openBoard, sceneOf } from "./draw.js";
 import { theme, highlight } from "./theme.js";
 
 const PLACEHOLDERS = {
@@ -75,6 +76,18 @@ const ghostField = StateField.define({
   },
   provide: (f) => EditorView.decorations.from(f, (g) =>
     g && g.text ? Decoration.set([Decoration.widget({ widget: new GhostWidget(g.text), side: 1 }).range(g.pos)]) : Decoration.none),
+});
+
+// Where a voice note started: its audio card goes there when the recording ends, above the
+// transcription typed meanwhile. Follows edits made before it.
+const setVoiceAnchor = StateEffect.define(); // number | null
+const voiceAnchorField = StateField.define({
+  create: () => null,
+  update(a, tr) {
+    if (a != null && tr.docChanged) a = tr.changes.mapPos(a, -1);
+    for (const e of tr.effects) if (e.is(setVoiceAnchor)) a = e.value;
+    return a;
+  },
 });
 
 // ---- code block languages ---------------------------------------------------
@@ -260,6 +273,7 @@ function extensions(inst, opts) {
     tablePreview,
     theme,
     ghostField,
+    voiceAnchorField,
     inst.phComp.of(cmPlaceholder(inst.placeholder)),
     inst.roComp.of(inst.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
     history(), drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(), highlightSelectionMatches(),
@@ -466,9 +480,22 @@ function drawMargin(i) {
 
 // Registers name -> url and inserts ![[name]] at the cursor (on its own line).
 // `text` (optional) is the embed to insert instead (e.g. a Markdown image link).
-API.addMedia = (id, name, url, text) => {
+API.addMedia = (id, name, url, text, atAnchor) => {
   const i = need(id); if (!i) return;
   media.set(name, url); usedNames.add(name);
+  const anchor = atAnchor ? i.view.state.field(voiceAnchorField, false) : null;
+  if (anchor != null) {
+    // Voice note: the card above its transcription, each on its own line.
+    const doc = i.view.state.doc;
+    const at = Math.min(anchor, doc.length);
+    const line = doc.lineAt(at);
+    const before = at > line.from ? "\n" : "";
+    i.view.dispatch({
+      changes: { from: at, insert: `${before}${text || `![[${name}]]`}\n` },
+      effects: setVoiceAnchor.of(null), userEvent: "input",
+    });
+    return;
+  }
   const head = i.view.state.selection.main.head;
   const line = i.view.state.doc.lineAt(head);
   API.insert(id, `${head > line.from ? "\n" : ""}${text || `![[${name}]]`}\n`);
@@ -482,6 +509,45 @@ API.replaceText = (id, from, to) => {
   i.view.dispatch({ changes: { from: k, to: k + from.length, insert: String(to ?? "") }, userEvent: "input.paste" });
   return true;
 };
+// A voice note starts: the transcription goes on a line of its own and the card will be
+// inserted where it begins (addMedia with atAnchor). `null` forgets it.
+API.voiceAnchor = (id, on) => {
+  const i = need(id); if (!i) return;
+  const st = i.view.state;
+  if (!on) { i.view.dispatch({ effects: setVoiceAnchor.of(null) }); return; }
+  const head = st.selection.main.head;
+  const line = st.doc.lineAt(head);
+  if (line.text.trim() === "") { i.view.dispatch({ effects: setVoiceAnchor.of(line.from) }); return; }
+  // Text on the cursor's line: start a new line after it.
+  const ins = "\n";
+  i.view.dispatch({
+    changes: { from: line.to, insert: ins },
+    selection: { anchor: line.to + ins.length },
+    effects: setVoiceAnchor.of(line.to + ins.length), userEvent: "input",
+  });
+};
+// ---- drawings ----
+// Opens the whiteboard: `name` null for a new drawing (inserted at the cursor by the host once
+// saved), or the embed name of an existing one with its `svgText` to edit it.
+API.openDraw = (id, name, svgText) => {
+  const i = need(id); if (!i) return;
+  openBoard({
+    scene: svgText ? sceneOf(svgText) : null,
+    lang: i.lang,
+    onSave: (svg) => {
+      if (name) drawingSaved(i.view, name, svg);
+      if (i.onDrawing) { try { i.onDrawing({ name: name || "", svg }); } catch (e) { console.error(e); } }
+    },
+    onClose: () => i.view.focus(),
+  });
+};
+API.onDrawing = (id, cb) => { const i = need(id); if (i) i.onDrawing = cb; };
+setDrawingHandler((name, text, el) => {
+  for (const i of instances.values()) {
+    if (i.view.dom.contains(el) && !i.readOnly) { API.openDraw(i.id, name, text); return; }
+  }
+});
+
 // Register a name -> url without touching the document (e.g. after saving an attachment)
 API.registerMedia = (name, url) => { media.set(name, url); };
 

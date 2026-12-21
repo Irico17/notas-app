@@ -310,6 +310,8 @@ pub struct AppState {
     pub toasts: Signal<Vec<Toast>>,
 
     pub dictation: Signal<Dictation>,
+    /// The running session is a voice note (audio card + transcription), not plain dictation.
+    pub voice_note: Signal<bool>,
     pub level: Signal<f32>,
     pub elapsed: Signal<u64>,
     pub model: Signal<ModelUi>,

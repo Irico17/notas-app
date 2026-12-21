@@ -198,7 +198,7 @@ fn GeneralTab() -> Element {
         }
         div { class: "sheet-section", {tr(lang, "section_shortcuts")} }
         div { class: "shortcut-list",
-            for (k, d) in [("Ctrl+O", "sc_switcher"), ("Ctrl+N", "sc_new"), ("Ctrl+Shift+N", "sc_from_template"), ("Ctrl+Enter", "sc_save"), ("Alt+1…4", "sc_dest"), ("Ctrl+F", "sc_search"), ("Ctrl+J", "sc_ai"), ("Ctrl+Shift+Space", "sc_dictate"), ("Ctrl+Shift+T", "sc_theme"), ("Ctrl+\\", "sc_sidebar"), ("Ctrl+L", "sc_task"), ("Ctrl+Alt+T", "sc_table"), ("Esc", "sc_esc")] {
+            for (k, d) in [("Ctrl+O", "sc_switcher"), ("Ctrl+N", "sc_new"), ("Ctrl+Shift+N", "sc_from_template"), ("Ctrl+Enter", "sc_save"), ("Alt+1…4", "sc_dest"), ("Ctrl+F", "sc_search"), ("Ctrl+J", "sc_ai"), ("Ctrl+Shift+Space", "sc_dictate"), ("Ctrl+Shift+R", "sc_voice_note"), ("Ctrl+Shift+D", "sc_draw"), ("Ctrl+Shift+T", "sc_theme"), ("Ctrl+\\", "sc_sidebar"), ("Ctrl+L", "sc_task"), ("Ctrl+Alt+T", "sc_table"), ("Esc", "sc_esc")] {
                 div { class: "shortcut-row", key: "{k}",
                     span { {tr(lang, d)} }
                     span { class: "kbd", {crate::ui::display_keys(k)} }

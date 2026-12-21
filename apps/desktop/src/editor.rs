@@ -27,6 +27,10 @@ pub enum EdCmd {
     Commit(String),
     /// Insert `![[name]]` and render it from `url`.
     AddMedia(String, String),
+    /// Like `AddMedia`, where the voice note started (above its transcription).
+    AddMediaAtAnchor(String, String),
+    /// Voice note starts (`true`: remember where) / ends without audio (`false`).
+    VoiceAnchor(bool),
     /// Register name → url without touching the text.
     RegisterMedia(String, String),
     /// Replace the whole document and report the change.
@@ -50,6 +54,8 @@ pub enum EdCmd {
     GotoLine(usize),
     /// Insert an empty table at the cursor.
     InsertTable,
+    /// Open the whiteboard for a new drawing.
+    Draw,
     /// Current document text.
     Get(oneshot::Sender<String>),
     /// Selected text ("" when nothing is selected).
@@ -106,6 +112,8 @@ pub async fn run(mut rx: UnboundedReceiver<EdCmd>) {
                     EdCmd::Ghost(text) => json!({"op": "ghost", "text": text}),
                     EdCmd::Commit(text) => json!({"op": "commit", "text": text}),
                     EdCmd::AddMedia(name, url) => json!({"op": "media", "name": name, "url": url}),
+                    EdCmd::AddMediaAtAnchor(name, url) => json!({"op": "media", "name": name, "url": url, "anchor": true}),
+                    EdCmd::VoiceAnchor(on) => json!({"op": "voiceAnchor", "on": on}),
                     EdCmd::RegisterMedia(name, url) => json!({"op": "register", "name": name, "url": url}),
                     EdCmd::ReplaceAll(text) => json!({"op": "replaceAll", "text": text}),
                     EdCmd::ReplaceDoc(text) => json!({"op": "replaceDoc", "text": text}),
@@ -119,6 +127,7 @@ pub async fn run(mut rx: UnboundedReceiver<EdCmd>) {
                     EdCmd::Insert(text) => json!({"op": "insert", "text": text}),
                     EdCmd::GotoLine(line) => json!({"op": "gotoLine", "line": line}),
                     EdCmd::InsertTable => json!({"op": "table"}),
+                    EdCmd::Draw => json!({"op": "draw"}),
                     EdCmd::Get(tx) => {
                         let id = next_id;
                         next_id += 1;
@@ -154,6 +163,7 @@ pub async fn run(mut rx: UnboundedReceiver<EdCmd>) {
                     "change" => actions::on_doc_change(state, m.value),
                     "paste" => actions::on_paste(state, m.name, m.orig, m.data),
                     "link" => actions::on_link(state, &m.kind, &m.target),
+                    "drawing" => actions::on_drawing(state, m.name, m.data),
                     "reply" => {
                         if let Some(tx) = pending.remove(&m.id) {
                             let _ = tx.send(m.text);

@@ -41,6 +41,12 @@ fn paths(name: &str) -> &'static str {
         "mic" => {
             r#"<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>"#
         }
+        "voice-note" => {
+            r#"<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10.5v3M10 8.5v7M13 10v4M16 9v6"/>"#
+        }
+        "draw" => {
+            r#"<rect x="3" y="4" width="8" height="6" rx="1.5"/><circle cx="17" cy="16" r="4"/><path d="M7 10v4a2 2 0 0 0 2 2h4"/>"#
+        }
         "check" => r#"<path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>"#,
         "photo" => {
             r#"<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/>"#

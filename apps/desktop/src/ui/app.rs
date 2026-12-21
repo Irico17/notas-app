@@ -137,6 +137,7 @@ pub fn App() -> Element {
             pane_editor: Signal::new(has_draft),
             toasts: Signal::new(Vec::new()),
             dictation: Signal::new(Dictation::Idle),
+            voice_note: Signal::new(false),
             level: Signal::new(0.0),
             elapsed: Signal::new(0),
             model: Signal::new(ModelUi::default()),

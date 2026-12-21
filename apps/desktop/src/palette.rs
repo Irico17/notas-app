@@ -49,6 +49,8 @@ pub enum Cmd {
     InsertTemplate,
     SaveCapture,
     Dictate,
+    VoiceNote,
+    Draw,
     InsertTable,
     ToggleTask,
     Ai,
@@ -229,6 +231,13 @@ fn commands(state: AppState) -> Vec<(Cmd, String, &'static str, Option<&'static 
             "mic",
             Some("Ctrl+Shift+Space"),
         ),
+        (
+            Cmd::VoiceNote,
+            t("cmd_voice_note"),
+            "voice-note",
+            Some("Ctrl+Shift+R"),
+        ),
+        (Cmd::Draw, t("cmd_draw"), "draw", Some("Ctrl+Shift+D")),
         (Cmd::InsertTable, t("sc_table"), "table", Some("Ctrl+Alt+T")),
         (Cmd::ToggleTask, t("sc_task"), "check", Some("Ctrl+L")),
         (Cmd::Ai, t("sc_ai"), "spark", Some("Ctrl+J")),
@@ -686,6 +695,8 @@ pub fn run(state: AppState, cmd: Cmd) {
         Cmd::NewNote => actions::new_note(state, true),
         Cmd::SaveCapture => actions::save_capture(state),
         Cmd::Dictate => actions::toggle_dictation(state),
+        Cmd::VoiceNote => actions::toggle_voice_note(state),
+        Cmd::Draw => actions::new_drawing(state),
         Cmd::InsertTable => {
             state.editor().send(EdCmd::InsertTable);
         }

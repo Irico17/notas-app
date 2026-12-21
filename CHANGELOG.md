@@ -4,6 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Añadido
+- Nota de voz (botón «Nota de voz», Ctrl+Shift+R): graba el audio y escribe su transcripción debajo; al terminar, el audio queda como tarjeta encima del texto. El dictado sigue siendo solo texto.
+- Tarjeta de audio al estilo Apple Notes para los `![[…wav/mp3/m4a…]]`: botón de reproducir, onda del audio (clic o arrastre para saltar) y tiempo, con los colores del tema.
+- Dibujos y diagramas (botón «Dibujo», Ctrl+Shift+D): pizarra con lápiz, rectángulo, elipse, línea, flecha y texto; seleccionar, mover, redimensionar, borrar, deshacer/rehacer, colores, grosor y relleno; rueda para moverse y Ctrl+rueda para zoom. Se guarda como `.svg` en los adjuntos (Obsidian lo muestra como imagen) con la escena dentro, y un clic lo reabre. En Notas los colores siguen al tema claro/oscuro y a cada diseño; fuera de Notas el SVG elige colores claros u oscuros solo.
+
 ### Cambiado
 - Las notas nuevas se guardan solas mientras escribes: ~1 s después de empezar se crea el archivo y desde ahí se autoguarda como cualquier nota. Sin título, el nombre sigue a la primera línea mientras la escribes (sin tocar enlaces de otras notas); si le pones título, se queda con ese.
 - El atajo global abre siempre una nota vacía: lo que estabas escribiendo ya está guardado, y un borrador pendiente (otro destino, o uno antiguo) se guarda en su destino antes de abrirla.

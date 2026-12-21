@@ -1705,6 +1705,68 @@ pub fn attachment_url(name: &str) -> String {
     format!("/attachment/{}", system::uri_encode(name))
 }
 
+/// Opens the whiteboard for a new drawing (inserted at the cursor once saved).
+pub fn new_drawing(state: AppState) {
+    close_popover(state);
+    let mut pane = state.pane_editor;
+    pane.set(true);
+    state.editor().send(EdCmd::Draw);
+}
+
+/// The whiteboard saved: `name` empty for a new drawing (a new `.svg` attachment, embedded at
+/// the cursor), else the embed of the drawing that was edited (its file is rewritten).
+pub fn on_drawing(state: AppState, name: String, svg: String) {
+    let Some(vault) = state.vault.peek().clone() else {
+        toast(state, ToastKind::Error, t(state, "no_vault"), None);
+        return;
+    };
+    if svg.len() as u64 > notas_core::MAX_ATTACHMENT_BYTES {
+        return;
+    }
+    let note_rel = current_note_rel(state, &vault);
+    let file = format!(
+        "{} {}.svg",
+        t(state, "drawing_name"),
+        chrono::Local::now().format("%Y%m%d %H%M%S")
+    );
+    spawn_app(async move {
+        let existing = name.clone();
+        let res = blocking(move || -> Result<Option<String>, String> {
+            if !existing.is_empty() {
+                let path = vault
+                    .embed_path(&note_rel, &existing)
+                    .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")))
+                    .ok_or_else(|| existing.clone())?;
+                notas_core::atomic_write(&path, svg.as_bytes()).map_err(|e| e.to_string())?;
+                return Ok(None);
+            }
+            vault
+                .save_attachment(&note_rel, &file, svg.as_bytes())
+                .map(Some)
+                .map_err(|e| e.to_string())
+        })
+        .await;
+        match res {
+            Some(Ok(Some(saved))) => {
+                log::info!("drawing saved: {saved}");
+                let url = attachment_url(&saved);
+                state.editor().send(EdCmd::AddMedia(saved, url));
+            }
+            Some(Ok(None)) => log::info!("drawing updated: {name}"),
+            Some(Err(e)) => {
+                log::error!("saving drawing: {e}");
+                toast(
+                    state,
+                    ToastKind::Error,
+                    trf(state.lang(), "attach_failed", &[&e]),
+                    None,
+                );
+            }
+            None => {}
+        }
+    });
+}
+
 pub fn pick_image(state: AppState) {
     close_popover(state);
     spawn_app(async move {
@@ -1754,7 +1816,7 @@ pub fn toggle_dictation(state: AppState) {
     close_popover(state);
     let d = state.dictation.peek().clone();
     match d {
-        Dictation::Idle => start_dictation(state),
+        Dictation::Idle => start_session(state, false),
         Dictation::Starting(id) | Dictation::Recording { id, .. } => {
             let mut dd = state.dictation;
             dd.set(Dictation::Stopping(id));
@@ -1764,7 +1826,24 @@ pub fn toggle_dictation(state: AppState) {
     }
 }
 
+/// Voice note: records the audio (a player card in the note) and types its transcription
+/// below it. Stops a running session like the dictation button.
+pub fn toggle_voice_note(state: AppState) {
+    if matches!(*state.dictation.peek(), Dictation::Idle) {
+        close_popover(state);
+        start_session(state, true);
+    } else {
+        toggle_dictation(state);
+    }
+}
+
 fn start_dictation(state: AppState) {
+    start_session(state, false);
+}
+
+fn start_session(state: AppState, note: bool) {
+    let mut vn = state.voice_note;
+    vn.set(note);
     if !voice::models_ready() {
         let mut m = state.model;
         m.with_mut(|m| {
@@ -1788,8 +1867,11 @@ fn start_dictation(state: AppState) {
     let mut e = state.elapsed;
     e.set(0);
     let device = state.settings.peek().voice.device.clone();
-    let keep_audio = state.settings.peek().voice.keep_audio;
+    let keep_audio = note || state.settings.peek().voice.keep_audio;
     voice::start_app(id, device, keep_audio);
+    if note {
+        state.editor().send(EdCmd::VoiceAnchor(true));
+    }
     state.editor().send(EdCmd::Focus);
 }
 
@@ -1867,7 +1949,15 @@ fn on_voice_stopped(state: AppState, id: u64, wav: Option<Vec<u8>>) {
     let mut lv = state.level;
     lv.set(0.0);
     state.editor().send(EdCmd::Ghost(String::new()));
-    let Some(wav) = wav else { return };
+    let note = *state.voice_note.peek();
+    let mut vn = state.voice_note;
+    vn.set(false);
+    let Some(wav) = wav else {
+        if note {
+            state.editor().send(EdCmd::VoiceAnchor(false));
+        }
+        return;
+    };
     let Some(vault) = state.vault.peek().clone() else {
         return;
     };
@@ -1885,9 +1975,14 @@ fn on_voice_stopped(state: AppState, id: u64, wav: Option<Vec<u8>>) {
         })
         .await;
         match res {
-            Some(Ok(saved)) => state
-                .editor()
-                .send(EdCmd::AddMedia(saved.clone(), attachment_url(&saved))),
+            Some(Ok(saved)) => {
+                let url = attachment_url(&saved);
+                state.editor().send(if note {
+                    EdCmd::AddMediaAtAnchor(saved, url)
+                } else {
+                    EdCmd::AddMedia(saved, url)
+                });
+            }
             Some(Err(e)) => toast(
                 state,
                 ToastKind::Error,
@@ -2142,6 +2237,8 @@ pub fn on_key(state: AppState, combo: &str) {
             });
         }
         "Mod+Shift+Space" => toggle_dictation(state),
+        "Mod+Shift+R" => toggle_voice_note(state),
+        "Mod+Shift+D" => new_drawing(state),
         "Mod+Shift+T" => cycle_theme(state),
         "Mod+\\" => toggle_sidebar(state),
         "Mod+," => {
@@ -2269,7 +2366,9 @@ pub fn handle_event(state: AppState, ev: AppEvent) {
                     });
                     toast(state, ToastKind::Success, t(state, "model_ready"), None);
                     if then {
-                        start_dictation(state);
+                        // Whatever was asked for before the download: dictation or voice note.
+                        let note = *state.voice_note.peek();
+                        start_session(state, note);
                     }
                 }
                 Some(e) => m.with_mut(|m| {
