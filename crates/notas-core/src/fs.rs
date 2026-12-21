@@ -471,6 +471,16 @@ impl Vault {
     /// [`rename_wikilinks`]; each file rewritten atomically, best effort).
     /// Returns the new vault-relative path.
     pub fn rename(&self, from: &str, to: &str) -> Result<String> {
+        self.rename_impl(from, to, true)
+    }
+
+    /// Like [`Vault::rename`] without rewriting links in other notes: for a note just created
+    /// that nothing links to yet (its name following its first line while it is typed).
+    pub fn rename_unlinked(&self, from: &str, to: &str) -> Result<String> {
+        self.rename_impl(from, to, false)
+    }
+
+    fn rename_impl(&self, from: &str, to: &str, links: bool) -> Result<String> {
         let from = normalize_rel(from);
         let src = self.resolve(&from)?;
         if !src.is_file() {
@@ -502,7 +512,7 @@ impl Vault {
             fs::create_dir_all(dir)?;
         }
         fs::rename(&src, &dest)?;
-        if is_md {
+        if is_md && links {
             self.update_links(&from, &target);
         }
         Ok(target)
@@ -1152,6 +1162,19 @@ mod tests {
         ));
         assert!(v.restore("../x.md", "x.md").is_err());
         assert!(v.restore("", "x.md").is_err());
+    }
+
+    #[test]
+    fn rename_unlinked_leaves_other_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::open(dir.path(), Lang::Es).unwrap();
+        v.write("Reuni.md", "Reunión de equipo\n").unwrap();
+        v.write("Otra.md", "[[Reuni]]\n").unwrap();
+        v.write("Reunión de equipo.md", "x").unwrap();
+        let new = v.rename_unlinked("Reuni.md", "Reunión de equipo").unwrap();
+        assert_eq!(new, "Reunión de equipo 2.md");
+        assert_eq!(v.read(&new).unwrap(), "Reunión de equipo\n");
+        assert_eq!(v.read("Otra.md").unwrap(), "[[Reuni]]\n");
     }
 
     #[test]

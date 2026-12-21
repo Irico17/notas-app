@@ -4,6 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Cambiado
+- Las notas nuevas se guardan solas mientras escribes: ~1 s después de empezar se crea el archivo y desde ahí se autoguarda como cualquier nota. Sin título, el nombre sigue a la primera línea mientras la escribes (sin tocar enlaces de otras notas); si le pones título, se queda con ese.
+- El atajo global abre siempre una nota vacía: lo que estabas escribiendo ya está guardado, y un borrador pendiente (otro destino, o uno antiguo) se guarda en su destino antes de abrirla.
+
+### Corregido
+- Si el atajo global no se puede registrar, queda anotado en `notas.log` (antes solo salía un aviso en la ventana oculta).
+
 ## [0.3.0] - 2026-12-18
 
 ### Añadido

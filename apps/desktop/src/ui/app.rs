@@ -175,6 +175,8 @@ pub fn App() -> Element {
         });
         let hk = system::effective_hotkey(&state.settings.peek().hotkey);
         if let Err(k) = actions::register_hotkey(state, &hk) {
+            // Started hidden, the toast alone would go unseen: keep a trace in notas.log.
+            log::warn!("global shortcut {hk} not registered: {k}");
             let msg = trf(state.lang(), k, &[&hk]);
             let mut e = state.hotkey_error;
             e.set(Some(msg.clone()));

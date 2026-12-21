@@ -164,9 +164,15 @@ fn new_note_name(cap: &Capture, body: &str, lang: Lang) -> (String, Option<Strin
             return (name, altered);
         }
     }
-    // First line with text: a heading is used whole (up to 120 chars), plain text is cut.
-    let from_text = body
-        .lines()
+    let name = auto_note_name(body)
+        .unwrap_or_else(|| format!("{} {}", lang.note_word(), cap.at.format("%Y-%m-%d %H%M")));
+    (name, None)
+}
+
+/// File name (without `.md`) an untitled note takes from its text: the first line with text,
+/// a heading whole (up to 120 chars), plain text cut. `None` when there is no usable text.
+pub fn auto_note_name(body: &str) -> Option<String> {
+    body.lines()
         .map(|l| {
             let text = clean_inline(l);
             if heading_level(l).is_some() {
@@ -175,10 +181,7 @@ fn new_note_name(cap: &Capture, body: &str, lang: Lang) -> (String, Option<Strin
                 sanitize_filename(&truncate_chars(&text, NAME_FROM_LINE_CHARS, false))
             }
         })
-        .find(|l| !l.is_empty());
-    let name = from_text
-        .unwrap_or_else(|| format!("{} {}", lang.note_word(), cap.at.format("%Y-%m-%d %H%M")));
-    (name, None)
+        .find(|l| !l.is_empty())
 }
 
 /// First free `folder/name.md`, `folder/name 2.md`, ...
@@ -345,6 +348,17 @@ mod tests {
         assert!(p
             .content
             .starts_with("---\ntitle: \"¿Qué es \\\"XSS\\\"?\"\ncreated: "));
+    }
+
+    #[test]
+    fn auto_note_name_follows_first_line() {
+        assert_eq!(auto_note_name(""), None);
+        assert_eq!(auto_note_name("\n  \n"), None);
+        assert_eq!(auto_note_name("Reuni").as_deref(), Some("Reuni"));
+        assert_eq!(
+            auto_note_name("\n## Plan: Q1?\nresto").as_deref(),
+            Some("Plan Q1")
+        );
     }
 
     #[test]

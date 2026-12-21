@@ -3,7 +3,8 @@
 //! disk work runs on `spawn_blocking`.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -230,7 +231,7 @@ pub fn toggle_window(state: AppState) {
         hide_window(state);
     } else {
         show_window();
-        new_note(state, true);
+        fresh_note(state);
     }
 }
 
@@ -437,7 +438,13 @@ pub fn open_note(state: AppState, path: String) {
     spawn_app(async move {
         flush_autosave(state).await;
         if state.is_compose() {
+            promote_compose(state).await;
+        }
+        if state.is_compose() {
             stash_compose(state);
+        }
+        if auto_named_path().as_deref() != Some(path.as_str()) {
+            set_auto_named(None);
         }
         let Some(vault) = state.vault.peek().clone() else {
             return;
@@ -619,7 +626,12 @@ pub(crate) fn schedule_autosave(state: AppState) {
             Some(path) if state.selected.peek().as_deref() == Some(path.as_str()) => {
                 write_note(state, path, state.doc.peek().clone(), false).await;
             }
-            None if state.is_compose() => save_draft(state),
+            None if state.is_compose() => {
+                let promoted = promote_compose(state).await;
+                if !promoted {
+                    save_draft(state);
+                }
+            }
             _ => {}
         }
     });
@@ -652,6 +664,7 @@ async fn write_note(state: AppState, path: String, text: String, force: bool) {
                 ss.set(SaveState::Saving);
             }
             update_meta(state, &path, &full);
+            follow_first_line(state, &path, &text);
         }
         Some(Ok(Err(check))) => {
             log::warn!("{path} changed on disk; not overwriting ({check:?})");
@@ -929,6 +942,241 @@ fn flush_now(state: AppState) {
     }
 }
 
+// new notes saved while typing ------------------------------------------------------------
+
+/// A compose capture is being written as a new note (one at a time).
+static PROMOTING: AtomicBool = AtomicBool::new(false);
+/// An automatic rename (first line → file name) is in flight.
+static RENAMING: AtomicBool = AtomicBool::new(false);
+/// Note created while typing with no title: (path, name last taken from its first line).
+static AUTO_NAMED: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+struct Defer<F: FnMut()>(F);
+impl<F: FnMut()> Drop for Defer<F> {
+    fn drop(&mut self) {
+        (self.0)()
+    }
+}
+
+fn auto_named_path() -> Option<String> {
+    AUTO_NAMED.lock().unwrap().as_ref().map(|a| a.0.clone())
+}
+
+fn set_auto_named(v: Option<(String, String)>) {
+    *AUTO_NAMED.lock().unwrap() = v;
+}
+
+/// Compose mode going to a new note: writes it as a file and keeps editing that file, so
+/// it autosaves like any other note. Returns `false` when it does not apply (another
+/// destination, nothing typed yet) or the write failed; the caller keeps the draft then.
+async fn promote_compose(state: AppState) -> bool {
+    if !state.is_compose() || *state.dest.peek() != Destination::NewNote {
+        return false;
+    }
+    let text = state.doc.peek().clone();
+    if text.trim().is_empty() {
+        return false;
+    }
+    if PROMOTING.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let _done = Defer(|| PROMOTING.store(false, Ordering::SeqCst));
+    let Some(vault) = state.vault.peek().clone() else {
+        return false;
+    };
+    let title = state.title.peek().trim().to_string();
+    let cap = Capture {
+        title: (!title.is_empty()).then(|| title.clone()),
+        body: text.clone(),
+        tags: state.tags.peek().clone(),
+        at: now(),
+    };
+    let res = blocking(
+        move || -> Result<(String, Option<(disk::DiskStamp, String)>), String> {
+            let rel = vault
+                .save(&Destination::NewNote, &cap)
+                .map_err(|e| e.to_string())?;
+            let back = disk::read(&vault, &rel);
+            Ok((rel, back))
+        },
+    )
+    .await;
+    let (rel, back) = match res {
+        Some(Ok(v)) => v,
+        Some(Err(e)) => {
+            log::error!("saving new note: {e}");
+            toast(
+                state,
+                ToastKind::Error,
+                trf(state.lang(), "save_failed", &[&e]),
+                None,
+            );
+            return false;
+        }
+        None => return false,
+    };
+    log::info!("new note saved while typing: {rel}");
+    if !state.is_compose() {
+        // Another note was opened meanwhile: the stashed copy is now this file.
+        let mut dr = state.draft;
+        if dr.peek().as_ref().is_some_and(|(d, _, _)| *d == text) {
+            dr.set(None);
+        }
+        let _ = std::fs::remove_file(draft_path());
+        reload(state);
+        return true;
+    }
+    let mut sel = state.selected;
+    sel.set(Some(rel.clone()));
+    crate::palette::remember(state, &rel);
+    let name = stem(&rel);
+    let mut ti = state.title;
+    ti.set(name.clone());
+    let mut to = state.title_orig;
+    to.set(name.clone());
+    let mut c = state.created;
+    c.set(Some(now()));
+    let mut cf = state.conflict;
+    cf.set(None);
+    let mut dr = state.draft;
+    dr.set(None);
+    let _ = std::fs::remove_file(draft_path());
+    let written_body = match back {
+        Some((stamp, full)) => {
+            let (front, body) = notas_core::split_front_block(&full);
+            let mut fr = state.front;
+            fr.set(front.to_string());
+            let mut tg = state.tags;
+            tg.set(notas_core::frontmatter_tags(&full));
+            let mut st = state.disk;
+            st.set(Some(stamp));
+            bump(state.disk_gen);
+            body.to_string()
+        }
+        None => String::new(),
+    };
+    set_auto_named(title.is_empty().then(|| (rel.clone(), name)));
+    state
+        .editor()
+        .send(EdCmd::SetPlaceholder(t(state, "ph_edit").to_string()));
+    let mut ss = state.save_state;
+    if *state.doc.peek() == written_body {
+        ss.set(SaveState::Saved);
+    } else {
+        // Typed on meanwhile (or the file was normalized): write the editor's text.
+        ss.set(SaveState::Saving);
+        schedule_autosave(state);
+    }
+    reload(state);
+    true
+}
+
+/// A note created while typing keeps its file name in step with its first line until the
+/// user names it or leaves it.
+fn follow_first_line(state: AppState, path: &str, text: &str) {
+    if RENAMING.load(Ordering::SeqCst) {
+        return;
+    }
+    let wanted = {
+        let mut g = AUTO_NAMED.lock().unwrap();
+        let Some((p, base)) = g.as_mut() else { return };
+        if p != path {
+            return;
+        }
+        match notas_core::auto_note_name(text) {
+            Some(n) if n != *base => {
+                *base = n.clone();
+                n
+            }
+            _ => return,
+        }
+    };
+    // Not while the user is editing the title field.
+    if *state.title.peek() != *state.title_orig.peek() {
+        return;
+    }
+    let mut ti = state.title;
+    ti.set(wanted);
+    rename_to_title(state, true);
+}
+
+/// Global shortcut: whatever was being written is saved (a new note is already a file; a
+/// capture for another destination, or an old unsent draft, goes where it was headed) and
+/// an empty new note opens.
+pub fn fresh_note(state: AppState) {
+    close_popover(state);
+    let mut pane = state.pane_editor;
+    pane.set(true);
+    spawn_app(async move {
+        while PROMOTING.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        flush_autosave(state).await;
+        let (text, title, tags) = if state.is_compose() {
+            (
+                state.doc.peek().clone(),
+                state.title.peek().trim().to_string(),
+                state.tags.peek().clone(),
+            )
+        } else {
+            state.draft.peek().clone().unwrap_or_default()
+        };
+        if !text.trim().is_empty() || !title.trim().is_empty() {
+            let Some(vault) = state.vault.peek().clone() else {
+                return;
+            };
+            let dest = state.dest.peek().clone();
+            let lang = state.lang();
+            let cap = Capture {
+                title: (!title.trim().is_empty()).then(|| title.trim().to_string()),
+                body: text,
+                tags,
+                at: now(),
+            };
+            let d2 = dest.clone();
+            match blocking(move || vault.save(&d2, &cap)).await {
+                Some(Ok(rel)) => {
+                    log::info!("pending capture saved to {rel}");
+                    let msg = match &dest {
+                        Destination::NewNote => trf(lang, "saved_as", &[&stem(&rel)]),
+                        other => trf(lang, "saved_in", &[&dest_label(lang, other)]),
+                    };
+                    toast(
+                        state,
+                        ToastKind::Success,
+                        msg,
+                        Some((tr(lang, "open").to_string(), ToastAction::Open(rel))),
+                    );
+                }
+                Some(Err(e)) => {
+                    // Keep it where it is rather than lose it.
+                    log::error!("saving pending capture: {e}");
+                    toast(
+                        state,
+                        ToastKind::Error,
+                        trf(lang, "save_failed", &[&e.to_string()]),
+                        None,
+                    );
+                    return;
+                }
+                None => return,
+            }
+        }
+        set_auto_named(None);
+        let mut sel = state.selected;
+        sel.set(None);
+        let mut dr = state.draft;
+        dr.set(None);
+        let _ = std::fs::remove_file(draft_path());
+        restore_compose(state);
+        let default_dest = state.settings.peek().default_destination.clone();
+        let mut d = state.dest;
+        d.set(default_dest);
+        reload(state);
+        state.editor().send(EdCmd::Focus);
+    });
+}
+
 // compose draft persisted across restarts -------------------------------------------------
 
 fn draft_path() -> PathBuf {
@@ -1097,9 +1345,19 @@ pub fn dest_shortcut(state: AppState, n: u8) {
 
 /// Title edited in edit mode: rename the file (links to it in the vault follow).
 pub fn commit_title(state: AppState) {
+    rename_to_title(state, false);
+}
+
+/// Renames the open note to the title field. `auto`: the name follows the first line of a
+/// note created while typing (no toast, the note keeps following it).
+fn rename_to_title(state: AppState, auto: bool) {
     let Some(old) = state.selected.peek().clone() else {
         return;
     };
+    if !auto && auto_named_path().as_deref() == Some(old.as_str()) {
+        // The user named it: stop following the first line.
+        set_auto_named(None);
+    }
     let new_title = state.title.peek().trim().to_string();
     let orig = state.title_orig.peek().clone();
     if new_title == orig {
@@ -1114,7 +1372,11 @@ pub fn commit_title(state: AppState) {
     // Claim the new name now so the blur that follows Enter doesn't start a second rename.
     let mut claimed = state.title_orig;
     claimed.set(new_title.clone());
+    if auto {
+        RENAMING.store(true, Ordering::SeqCst);
+    }
     spawn_app(async move {
+        let _done = auto.then(|| Defer(|| RENAMING.store(false, Ordering::SeqCst)));
         flush_autosave(state).await;
         let Some(vault) = state.vault.peek().clone() else {
             return;
@@ -1124,7 +1386,12 @@ pub fn commit_title(state: AppState) {
         let o = old.clone();
         let res = blocking(
             move || -> Result<(String, Option<(disk::DiskStamp, String)>), String> {
-                let new_rel = vault.rename(&o, &wanted).map_err(|e| e.to_string())?;
+                let new_rel = if auto {
+                    vault.rename_unlinked(&o, &wanted)
+                } else {
+                    vault.rename(&o, &wanted)
+                }
+                .map_err(|e| e.to_string())?;
                 Ok((new_rel.clone(), disk::read(&vault, &new_rel)))
             },
         )
@@ -1136,6 +1403,13 @@ pub fn commit_title(state: AppState) {
                 }
                 let mut sel = state.selected;
                 sel.set(Some(new_rel.clone()));
+                if auto {
+                    if let Some(a) = AUTO_NAMED.lock().unwrap().as_mut() {
+                        if a.0 == old {
+                            a.0 = new_rel.clone();
+                        }
+                    }
+                }
                 let final_name = stem(&new_rel);
                 let mut ti = state.title;
                 ti.set(final_name.clone());
@@ -1151,15 +1425,23 @@ pub fn commit_title(state: AppState) {
                         bump(state.disk_gen);
                     }
                 }
-                // Keep a leading `# Old title` heading in step with the file name.
+                // Keep a leading `# Old title` heading in step with the file name (not when
+                // the name comes from that very line).
                 let doc = state.doc.peek().clone();
                 let h1 = format!("# {orig}");
-                if doc.lines().find(|l| !l.trim().is_empty()).map(str::trim) == Some(h1.as_str()) {
+                if !auto
+                    && doc.lines().find(|l| !l.trim().is_empty()).map(str::trim)
+                        == Some(h1.as_str())
+                {
                     let renamed = doc.replacen(&h1, &format!("# {final_name}"), 1);
                     state.editor().send(EdCmd::Set(renamed.clone(), false));
                     on_doc_change(state, renamed);
                 }
-                if final_name != name {
+                // Edits typed during the rename were aimed at the old path.
+                if *state.save_state.peek() == SaveState::Saving {
+                    schedule_autosave(state);
+                }
+                if final_name != name && !auto {
                     toast(
                         state,
                         ToastKind::Info,

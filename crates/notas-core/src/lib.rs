@@ -34,7 +34,8 @@ pub use attach::{
     percent_decode, resolve_link, LinkFormat, LinkStyle,
 };
 pub use compose::{
-    append_block, append_separator, apply_append, normalize_tags, plan_capture, render_template,
+    append_block, append_separator, apply_append, auto_note_name, normalize_tags, plan_capture,
+    render_template,
 };
 pub use diff::{line_diff, DiffKind, DiffLine};
 pub use fuzzy::{fuzzy_match, fuzzy_match_words, rank_labels, rank_paths, FuzzyMatch, PathHit};
