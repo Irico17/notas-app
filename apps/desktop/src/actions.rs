@@ -624,7 +624,10 @@ pub(crate) fn schedule_autosave(state: AppState) {
         }
         match selected {
             Some(path) if state.selected.peek().as_deref() == Some(path.as_str()) => {
-                write_note(state, path, state.doc.peek().clone(), false).await;
+                // Copy first: a borrow living until the end of this statement would span the
+                // await, and an editor change arriving meanwhile would panic on `doc.set`.
+                let text = state.doc.peek().clone();
+                write_note(state, path, text, false).await;
             }
             None if state.is_compose() => {
                 let promoted = promote_compose(state).await;

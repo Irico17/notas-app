@@ -9,6 +9,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 - El atajo global abre siempre una nota vacía: lo que estabas escribiendo ya está guardado, y un borrador pendiente (otro destino, o uno antiguo) se guarda en su destino antes de abrirla.
 
 ### Corregido
+- Cierre inesperado («AlreadyBorrowed») cuando llegaba texto al editor —sobre todo con el dictado en vivo— mientras el autoguardado escribía la nota.
 - Si el atajo global no se puede registrar, queda anotado en `notas.log` (antes solo salía un aviso en la ventana oculta).
 
 ## [0.3.0] - 2026-12-18
