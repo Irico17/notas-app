@@ -12,7 +12,7 @@ export const highlight = HighlightStyle.define([
   { tag: t.strong, fontWeight: "700" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strikethrough, textDecoration: "line-through", color: "var(--ed-muted)" },
-  { tag: t.link, color: "var(--ed-accent)" },
+  { tag: t.link, color: "var(--ed-accent-text, var(--ed-accent))" },
   { tag: t.url, color: "var(--ed-faint)" },
   { tag: t.monospace, class: "tok-inline-code" },
   { tag: [t.processingInstruction, t.meta], color: "var(--ed-faint)" },
