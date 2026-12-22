@@ -20,6 +20,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 - Visor junto a la nota, igual en Windows, macOS y Linux: PDF (búsqueda, zoom, enlaces, contraseña y texto que se puede seleccionar), Word (`.docx`) y hojas de cálculo (Excel, OpenDocument y CSV). Los demás se abren en su programa. Recuerda la página en la que te quedaste.
 - «Citar»: añade a la nota el texto elegido con un enlace a su página (`[[archivo.pdf#page=5]]`); esos enlaces abren el documento en esa página, y el visor muestra las notas que lo usan.
 
+- Cambiar de carpeta: la ruta sobre el título es un botón que mueve la nota a otra carpeta de la bóveda, o a una nueva, con «Deshacer». También está en el menú de la nota, en el de la lista y en Ctrl+P. En una nota nueva elige dónde se creará.
+- Al mover o renombrar una nota también se corrigen los enlaces Markdown hacia ella y los enlaces relativos a imágenes, documentos y notas que tiene dentro.
+
 ### Cambiado
 - Ficha oscura: fondo neutro con texto y renglones claros (antes el negro tiraba a morado), en tres tonos a elegir en Ajustes › Apariencia: Carbón, Negro puro y Pizarra.
 - Ficha: los renglones ya no cruzan títulos grandes ni tablas, y siguen alineados después de ellos.

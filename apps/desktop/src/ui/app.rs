@@ -20,6 +20,7 @@ use crate::ui::clone_sheet::CloneSheetView;
 use crate::ui::cls;
 use crate::ui::doc_pane::DocPane;
 use crate::ui::editor_pane::EditorPane;
+use crate::ui::folder_menu::FolderMenu;
 use crate::ui::history_sheet::HistorySheetView;
 use crate::ui::list::{ItemMenu, NoteList};
 use crate::ui::palette::PaletteView;
@@ -231,6 +232,7 @@ pub fn App() -> Element {
             conflict: Signal::new(None),
             created: Signal::new(None),
             vault_stamp: Signal::new(None),
+            compose_folder: Signal::new(None),
             dest: Signal::new(boot.settings.default_destination.clone()),
             draft: Signal::new(None),
             save_state: Signal::new(SaveState::Saved),
@@ -519,8 +521,11 @@ pub fn App() -> Element {
                 oncontextmenu: move |e| { e.prevent_default(); actions::close_popover(state); },
             }
         }
-        if let Popover::Item(path, x, y) = popover {
+        if let Popover::Item(path, x, y) = popover.clone() {
             ItemMenu { path, x, y }
+        }
+        if let Popover::Folder(Some(at)) = popover {
+            FolderMenu { at }
         }
         if let Some(tab) = settings_open {
             SettingsSheet { tab }

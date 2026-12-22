@@ -27,6 +27,8 @@ pub enum ToastKind {
 pub enum ToastAction {
     /// Restore a trashed note: (path inside `.trash/`, original vault-relative path).
     UndoTrash(String, String),
+    /// Put a moved note back: (current path, previous path).
+    UndoMove(String, String),
     /// Open a just-saved note.
     Open(String),
     /// The open note changed on disk: overwrite it with the editor's text.
@@ -56,6 +58,8 @@ pub enum Popover {
     NoteMenu,
     /// Notes that use the open document.
     DocNotes,
+    /// Folder picker for the open note, or for a note of the list at (x, y).
+    Folder(Option<(String, f64, f64)>),
     /// AI actions; `Some(kind)` shows the text prompt for Ask / Translate.
     Ai(Option<AiPrompt>),
     /// Context menu of a list item at (x, y).
@@ -299,6 +303,8 @@ pub struct AppState {
     /// Fingerprint of the vault (without the open note) at the last list reload.
     pub vault_stamp: Signal<Option<(Option<String>, u64)>>,
     pub dest: Signal<Destination>,
+    /// Folder chosen for the new note being written: (vault, folder); `None` uses the vault's.
+    pub compose_folder: Signal<Option<(String, String)>>,
     /// Compose draft kept while looking at other notes: (text, title, tags).
     pub draft: Signal<Option<(String, String, Vec<String>)>>,
     pub save_state: Signal<SaveState>,

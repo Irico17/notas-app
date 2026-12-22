@@ -8,6 +8,7 @@ use crate::editor::EdCmd;
 use crate::i18n::{self, tr, trf};
 use crate::icons::Icon;
 use crate::state::*;
+use crate::ui::folder_menu::FolderMenu;
 use crate::ui::{cls, kbd};
 
 fn fmt_elapsed(s: u64) -> String {
@@ -21,10 +22,7 @@ pub fn EditorPane() -> Element {
     let compose = state.is_compose();
     let selected = state.selected.read().clone();
     let vault = state.vault.read().clone();
-    let vault_name = vault
-        .as_ref()
-        .and_then(|v| v.root.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_default();
+    let vault_name = actions::vault_name(state);
     let dest = state.dest.read().clone();
     let meta = selected
         .as_ref()
@@ -36,19 +34,30 @@ pub fn EditorPane() -> Element {
             .unwrap_or_else(Local::now),
         None => Local::now(),
     };
-    let location = match &selected {
-        Some(p) => {
-            let folder = p
-                .rsplit_once('/')
-                .map(|(f, _)| f.replace('/', " › "))
-                .unwrap_or_default();
-            if folder.is_empty() {
-                vault_name.clone()
-            } else {
-                format!("{vault_name} › {folder}")
-            }
-        }
+    let folder = match &selected {
+        Some(p) => Some(notas_core::paths::parent_rel(p).to_string()),
+        None => actions::compose_folder(state),
+    };
+    let location = match folder {
+        Some(f) if f.is_empty() => vault_name,
+        Some(f) => format!("{vault_name} › {}", f.replace('/', " › ")),
         None => format!("{vault_name} › {}", actions::dest_label(lang, &dest)),
+    };
+    // Shown in the card header or under the date, depending on the theme.
+    let folder_open = *state.popover.read() == Popover::Folder(None);
+    let folder_button = rsx! {
+        button {
+            class: "folder-btn",
+            title: tr(lang, if compose { "save_to_folder" } else { "move_to" }),
+            "aria-haspopup": "listbox",
+            "aria-expanded": if folder_open { "true" } else { "false" },
+            onclick: move |_| {
+                let mut p = state.popover;
+                p.set(if folder_open { Popover::None } else { Popover::Folder(None) });
+            },
+            span { "{location}" }
+            Icon { name: "down", class: "icon-sm" }
+        }
     };
     let popover = state.popover.read().clone();
     let dictation = state.dictation.read().clone();
@@ -138,11 +147,19 @@ pub fn EditorPane() -> Element {
 
             div { class: "page",
                 div { class: "page-main",
-                    div { class: "card-head",
-                        span { "{location}" }
-                        span { {when.format("%d·%m·%Y — %H:%M").to_string()} }
+                    div { class: "page-head",
+                        div { class: "card-head",
+                            {folder_button.clone()}
+                            span { {when.format("%d·%m·%Y — %H:%M").to_string()} }
+                        }
+                        div { class: "page-when",
+                            {folder_button}
+                            span { {i18n::long_datetime(lang, when.naive_local())} }
+                        }
+                        if folder_open {
+                            FolderMenu { at: None }
+                        }
                     }
-                    div { class: "page-when", {i18n::long_datetime(lang, when.naive_local())} }
                     input {
                         class: "page-title",
                         r#type: "text",
@@ -527,6 +544,13 @@ fn NoteMenu() -> Element {
             button { class: "pop-item", role: "menuitem", onclick: move |_| actions::toggle_pin(state, p1.clone()),
                 Icon { name: "pin" }
                 {tr(lang, if pinned { "unpin" } else { "pin" })}
+            }
+            button { class: "pop-item", role: "menuitem", onclick: move |_| {
+                    let mut p = state.popover;
+                    p.set(Popover::Folder(None));
+                },
+                Icon { name: "folder" }
+                {tr(lang, "move_to_dots")}
             }
             if is_obsidian {
                 button { class: "pop-item", role: "menuitem", onclick: move |_| actions::open_in_obsidian(state, Some(p2.clone())),

@@ -327,14 +327,21 @@ pub fn ItemMenu(path: String, x: f64, y: f64) -> Element {
         .is_some_and(|k| state.settings.read().is_pinned(&k, &path));
     let is_obsidian = state.vault.read().as_ref().is_some_and(|v| v.is_obsidian());
     let (p1, p2, p3, p4) = (path.clone(), path.clone(), path.clone(), path.clone());
-    let p5 = path.clone();
+    let (p5, p6) = (path.clone(), path.clone());
     // Keep the menu inside the window.
-    let style = format!("position:fixed; left:min({x}px, calc(100vw - 230px)); top:min({y}px, calc(100vh - 230px));");
+    let style = format!("position:fixed; left:min({x}px, calc(100vw - 230px)); top:min({y}px, calc(100vh - 266px));");
     rsx! {
         div { class: "pop", role: "menu", style: "{style}",
             button { class: "pop-item", role: "menuitem", onclick: move |_| actions::toggle_pin(state, p1.clone()),
                 Icon { name: "pin" }
                 {tr(lang, if pinned { "unpin" } else { "pin" })}
+            }
+            button { class: "pop-item", role: "menuitem", onclick: move |_| {
+                    let mut p = state.popover;
+                    p.set(Popover::Folder(Some((p6.clone(), x, y))));
+                },
+                Icon { name: "folder" }
+                {tr(lang, "move_to_dots")}
             }
             if is_obsidian {
                 button { class: "pop-item", role: "menuitem", onclick: move |_| actions::open_in_obsidian(state, Some(p2.clone())),

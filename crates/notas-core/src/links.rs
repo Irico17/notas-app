@@ -1,5 +1,6 @@
 //! Keeping `[[wikilinks]]` pointing at a note after it is renamed or moved.
 
+use crate::attach::{encode_link_path, percent_decode};
 use crate::meta::file_stem;
 
 /// How links to a renamed note are rewritten (see [`rename_wikilinks`]).
@@ -118,6 +119,14 @@ pub fn rename_wikilinks(content: &str, r: &LinkRename) -> Option<String> {
     if !content.contains("[[") {
         return None;
     }
+    outside_fences(content, |line, out| rewrite_line(line, r, out))
+}
+
+/// Rewrites `content` line by line, copying fenced code as it is. `None` when nothing changed.
+fn outside_fences(
+    content: &str,
+    mut line_fn: impl FnMut(&str, &mut String) -> bool,
+) -> Option<String> {
     let mut out = String::with_capacity(content.len() + 16);
     let mut changed = false;
     let mut fence: Option<&str> = None;
@@ -141,9 +150,84 @@ pub fn rename_wikilinks(content: &str, r: &LinkRename) -> Option<String> {
             }
             _ => {}
         }
-        changed |= rewrite_line(line, r, &mut out);
+        changed |= line_fn(line, &mut out);
     }
     (changed && out != content).then_some(out)
+}
+
+/// Rewrites the paths of `[text](path)`, `![](path)`, `[[path]]` and `![[path]]` with
+/// `new_path(path, is_wikilink)` (`path` decoded and without `#heading` / `|alias`; `None` keeps
+/// the link). Everything else is kept byte for byte and code is not touched. `None` when
+/// nothing changed.
+pub fn rewrite_link_paths(
+    content: &str,
+    mut new_path: impl FnMut(&str, bool) -> Option<String>,
+) -> Option<String> {
+    if !content.contains("](") && !content.contains("[[") {
+        return None;
+    }
+    outside_fences(content, |line, out| {
+        let mut changed = false;
+        let mut in_code = false;
+        let mut rest = line;
+        while let Some(c) = rest.chars().next() {
+            if c == '`' {
+                in_code = !in_code;
+            } else if !in_code {
+                // (length of the opening, where the path ends, whether it is a wikilink)
+                let link = if let Some(inner) = rest.strip_prefix("[[") {
+                    inner
+                        .find("]]")
+                        .map(|end| (2, inner[..end].find(['|', '#', '\\']).unwrap_or(end), true))
+                } else if let Some(inner) = rest.strip_prefix("](<") {
+                    inner
+                        .find('>')
+                        .map(|end| (3, inner[..end].find('#').unwrap_or(end), false))
+                } else {
+                    rest.strip_prefix("](")
+                        .map(|inner| (2, markdown_path_len(inner), false))
+                };
+                if let Some((open, len, wiki)) = link {
+                    let path = &rest[open..open + len];
+                    out.push_str(&rest[..open]);
+                    let plain = if wiki {
+                        path.trim().to_string()
+                    } else {
+                        percent_decode(path)
+                    };
+                    match new_path(&plain, wiki).filter(|_| !plain.is_empty()) {
+                        Some(new) => {
+                            changed = true;
+                            out.push_str(&if wiki { new } else { encode_link_path(&new) });
+                        }
+                        None => out.push_str(path),
+                    }
+                    rest = &rest[open + len..];
+                    continue;
+                }
+            }
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+        changed
+    })
+}
+
+/// Length of the path at the start of a Markdown link destination (up to a title, a `#` or the
+/// closing parenthesis; balanced parentheses belong to the path).
+fn markdown_path_len(s: &str) -> usize {
+    let mut depth = 0;
+    for (i, c) in s.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return i,
+            ')' => depth -= 1,
+            '#' => return i,
+            c if c.is_whitespace() => return i,
+            _ => {}
+        }
+    }
+    s.len()
 }
 
 #[cfg(test)]
@@ -169,6 +253,30 @@ mod tests {
             "Ver [[Redes IP]], [[Redes IP|la red]], [[Redes IP#Subnetting]] y ![[Redes IP]].\n\
              [[Ideas/Redes IP.md|x]] [[Ideas/Redes IP]] [[Redes 2]] [[Redesx]] [[Otra/Redes]] [[Redes IP\\|t]]\n"
         );
+    }
+
+    #[test]
+    fn link_paths_are_rewritten() {
+        let src = "![a](../img/x%20y.png \"t\") [b](b.md#h) [w](https://a.com/b.md) `[c](b.md)` \
+                   [[b|z]] ![[b#h]] [[b\\|t]] [p](<b.md>) [q](a(1).md)\n```\n[d](b.md)\n```\n";
+        let mut seen = Vec::new();
+        let out = rewrite_link_paths(src, |p, wiki| {
+            seen.push(p.to_string());
+            match p {
+                "b.md" => Some("n o/b.md".into()),
+                "b" if wiki => Some("n o/b".into()),
+                _ => None,
+            }
+        });
+        assert_eq!(
+            out.unwrap(),
+            "![a](../img/x%20y.png \"t\") [b](n%20o/b.md#h) [w](https://a.com/b.md) `[c](b.md)` \
+             [[n o/b|z]] ![[n o/b#h]] [[n o/b\\|t]] [p](<n%20o/b.md>) [q](a(1).md)\n```\n[d](b.md)\n```\n"
+        );
+        assert!(
+            seen.contains(&"../img/x y.png".to_string()) && seen.contains(&"a(1).md".to_string())
+        );
+        assert_eq!(rewrite_link_paths("[a](b.md) [[c]]", |_, _| None), None);
     }
 
     #[test]

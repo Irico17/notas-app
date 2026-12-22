@@ -51,7 +51,7 @@
   --item-cols: 1fr;
   --time-display: none;
   --cardhead-display: none;
-  --when-display: block;
+  --when-display: flex;
   --margin-display: none;
   --margin-w: 0px;
   --dest-bg: var(--bg-hover);
@@ -429,7 +429,7 @@
   --item-divider: none;
   --item-cols: 44px 1fr;
   --time-display: block;
-  --when-display: block;
+  --when-display: flex;
   --margin-display: block;
   --margin-w: 84px;
   --content-mx: 0;

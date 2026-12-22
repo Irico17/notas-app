@@ -651,6 +651,8 @@ pub(crate) fn schedule_autosave(state: AppState) {
             return;
         }
         match selected {
+            // The file is being renamed or moved: saved under its new path right after.
+            Some(_) if RENAMING.load(Ordering::SeqCst) => {}
             Some(path) if state.selected.peek().as_deref() == Some(path.as_str()) => {
                 // Copy first: a borrow living until the end of this statement would span the
                 // await, and an editor change arriving meanwhile would panic on `doc.set`.
@@ -799,8 +801,10 @@ pub async fn poll_disk(state: AppState) {
         let gen = *state.disk_gen.peek();
         let v = vault.clone();
         let res = blocking(move || disk::check(&v, &known)).await;
+        // While it is being moved, its file is missing from the old path.
         let still = *state.disk_gen.peek() == gen
-            && state.selected.peek().as_deref() == Some(path.as_str());
+            && state.selected.peek().as_deref() == Some(path.as_str())
+            && !RENAMING.load(Ordering::SeqCst);
         match res {
             Some(Check::Same(st)) if still => {
                 if state.disk.peek().as_ref() != Some(&st) {
@@ -977,7 +981,7 @@ fn flush_now(state: AppState) {
 
 /// A compose capture is being written as a new note (one at a time).
 static PROMOTING: AtomicBool = AtomicBool::new(false);
-/// An automatic rename (first line → file name) is in flight.
+/// The open note is being renamed or moved.
 static RENAMING: AtomicBool = AtomicBool::new(false);
 /// Note created while typing with no title: (path, name last taken from its first line).
 static AUTO_NAMED: Mutex<Option<(String, String)>> = Mutex::new(None);
@@ -987,6 +991,14 @@ impl<F: FnMut()> Drop for Defer<F> {
     fn drop(&mut self) {
         (self.0)()
     }
+}
+
+/// Waits for its turn to rename or move a note.
+async fn rename_turn() -> Defer<impl FnMut()> {
+    while RENAMING.swap(true, Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Defer(|| RENAMING.store(false, Ordering::SeqCst))
 }
 
 fn auto_named_path() -> Option<String> {
@@ -1012,7 +1024,7 @@ async fn promote_compose(state: AppState) -> bool {
         return false;
     }
     let _done = Defer(|| PROMOTING.store(false, Ordering::SeqCst));
-    let Some(vault) = state.vault.peek().clone() else {
+    let Some(vault) = compose_vault(state) else {
         return false;
     };
     let title = state.title.peek().trim().to_string();
@@ -1047,6 +1059,8 @@ async fn promote_compose(state: AppState) -> bool {
         None => return false,
     };
     log::info!("new note saved while typing: {rel}");
+    let mut cf = state.compose_folder;
+    cf.set(None);
     if !state.is_compose() {
         // Another note was opened meanwhile: the stashed copy is now this file.
         let mut dr = state.draft;
@@ -1154,7 +1168,7 @@ pub fn fresh_note(state: AppState) {
             state.draft.peek().clone().unwrap_or_default()
         };
         if !text.trim().is_empty() || !title.trim().is_empty() {
-            let Some(vault) = state.vault.peek().clone() else {
+            let Some(vault) = compose_vault(state) else {
                 return;
             };
             let dest = state.dest.peek().clone();
@@ -1204,6 +1218,8 @@ pub fn fresh_note(state: AppState) {
         let default_dest = state.settings.peek().default_destination.clone();
         let mut d = state.dest;
         d.set(default_dest);
+        let mut cf = state.compose_folder;
+        cf.set(None);
         reload(state);
         state.editor().send(EdCmd::Focus);
     });
@@ -1268,8 +1284,51 @@ fn compose_note_rel(vault: &Vault, dest: &Destination, lang: Lang) -> String {
 fn current_note_rel(state: AppState, vault: &Vault) -> String {
     match state.selected.peek().clone() {
         Some(p) => p,
-        None => compose_note_rel(vault, &state.dest.peek(), state.lang()),
+        None => compose_note_rel(
+            compose_vault(state).as_deref().unwrap_or(vault),
+            &state.dest.peek(),
+            state.lang(),
+        ),
     }
+}
+
+/// Name of the open vault's folder.
+pub fn vault_name(state: AppState) -> String {
+    state
+        .vault
+        .read()
+        .as_ref()
+        .and_then(|v| v.root.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The open vault, creating new notes in the folder chosen for this one.
+fn compose_vault(state: AppState) -> Option<Arc<Vault>> {
+    let mut v = state.vault.peek().clone()?;
+    if let Some((key, folder)) = state.compose_folder.peek().clone() {
+        if state.vault_key().as_deref() == Some(key.as_str()) {
+            Arc::make_mut(&mut v).layout.notes_folder = folder;
+        }
+    }
+    Some(v)
+}
+
+/// Folder where the new note being written will go; `None` when it is not going to a new note.
+pub fn compose_folder(state: AppState) -> Option<String> {
+    // Subscribes the caller.
+    let _ = (state.compose_folder.read(), state.vault.read());
+    (*state.dest.read() == Destination::NewNote)
+        .then(|| compose_vault(state).map(|v| v.layout.notes_folder.clone()))
+        .flatten()
+}
+
+pub fn set_compose_folder(state: AppState, folder: String) {
+    let Some(key) = state.vault_key() else { return };
+    let mut f = state.compose_folder;
+    f.set(Some((key, folder)));
+    set_dest(state, Destination::NewNote);
+    state.editor().send(EdCmd::Focus);
 }
 
 pub fn dest_label(lang: Lang, dest: &Destination) -> String {
@@ -1296,7 +1355,7 @@ pub fn save_capture(state: AppState) {
             toast(state, ToastKind::Info, t(state, "nothing_to_save"), None);
             return;
         }
-        let Some(vault) = state.vault.peek().clone() else {
+        let Some(vault) = compose_vault(state) else {
             toast(state, ToastKind::Error, t(state, "no_vault"), None);
             return;
         };
@@ -1312,6 +1371,8 @@ pub fn save_capture(state: AppState) {
         match blocking(move || vault.save(&d2, &cap)).await {
             Some(Ok(rel)) => {
                 log::info!("capture saved to {rel}");
+                let mut cf = state.compose_folder;
+                cf.set(None);
                 let mut d = state.doc;
                 d.set(String::new());
                 let mut ti = state.title;
@@ -1404,11 +1465,17 @@ fn rename_to_title(state: AppState, auto: bool) {
     // Claim the new name now so the blur that follows Enter doesn't start a second rename.
     let mut claimed = state.title_orig;
     claimed.set(new_title.clone());
-    if auto {
-        RENAMING.store(true, Ordering::SeqCst);
-    }
     spawn_app(async move {
-        let _done = auto.then(|| Defer(|| RENAMING.store(false, Ordering::SeqCst)));
+        let _turn = rename_turn().await;
+        // A rename or move just before this one may have changed the path.
+        let Some(old) = state
+            .selected
+            .peek()
+            .clone()
+            .filter(|p| *p == old || (*state.title_orig.peek() == new_title && !auto))
+        else {
+            return;
+        };
         flush_autosave(state).await;
         let Some(vault) = state.vault.peek().clone() else {
             return;
@@ -1430,33 +1497,15 @@ fn rename_to_title(state: AppState, auto: bool) {
         .await;
         match res {
             Some(Ok((new_rel, read_back))) => {
-                if let Some(k) = state.vault_key() {
-                    state.update_settings(|s| s.rename_pin(&k, &old, &new_rel));
-                }
-                let mut sel = state.selected;
-                sel.set(Some(new_rel.clone()));
-                if auto {
-                    if let Some(a) = AUTO_NAMED.lock().unwrap().as_mut() {
-                        if a.0 == old {
-                            a.0 = new_rel.clone();
-                        }
-                    }
+                if !adopt_path(state, &old, &new_rel, read_back) {
+                    reload(state);
+                    return;
                 }
                 let final_name = stem(&new_rel);
                 let mut ti = state.title;
                 ti.set(final_name.clone());
                 let mut to = state.title_orig;
                 to.set(final_name.clone());
-                // The note itself may have had links to its old name rewritten.
-                if let Some((stamp, full)) = read_back {
-                    if full != full_text(state, &state.doc.peek()) {
-                        apply_disk_version(state, stamp, &full);
-                    } else {
-                        let mut st = state.disk;
-                        st.set(Some(stamp));
-                        bump(state.disk_gen);
-                    }
-                }
                 // Keep a leading `# Old title` heading in step with the file name (not when
                 // the name comes from that very line).
                 let doc = state.doc.peek().clone();
@@ -1468,10 +1517,6 @@ fn rename_to_title(state: AppState, auto: bool) {
                     let renamed = doc.replacen(&h1, &format!("# {final_name}"), 1);
                     state.editor().send(EdCmd::Set(renamed.clone(), false));
                     on_doc_change(state, renamed);
-                }
-                // Edits typed during the rename were aimed at the old path.
-                if *state.save_state.peek() == SaveState::Saving {
-                    schedule_autosave(state);
                 }
                 if final_name != name && !auto {
                     toast(
@@ -1494,10 +1539,164 @@ fn rename_to_title(state: AppState, auto: bool) {
                     trf(state.lang(), "rename_failed", &[&e]),
                     None,
                 );
+                resume_autosave(state);
             }
             None => {}
         }
     });
+}
+
+/// After the file `old` became `new`: its pin, and the open note when it is that one (`true`).
+fn adopt_path(
+    state: AppState,
+    old: &str,
+    new: &str,
+    read_back: Option<(disk::DiskStamp, String)>,
+) -> bool {
+    if let Some(k) = state.vault_key() {
+        state.update_settings(|s| s.rename_pin(&k, old, new));
+    }
+    if let Some(a) = AUTO_NAMED.lock().unwrap().as_mut() {
+        if a.0 == old {
+            a.0 = new.to_string();
+        }
+    }
+    // "Undo" of an earlier move follows the note.
+    let is_undo =
+        |a: &(String, ToastAction)| matches!(&a.1, ToastAction::UndoMove(at, _) if at == old);
+    if state
+        .toasts
+        .peek()
+        .iter()
+        .any(|t| t.actions.iter().any(is_undo))
+    {
+        let name = new.rsplit('/').next().unwrap_or(new);
+        let mut toasts = state.toasts;
+        toasts.with_mut(|v| {
+            for (_, a) in v.iter_mut().flat_map(|t| t.actions.iter_mut()) {
+                if let ToastAction::UndoMove(at, back) = a {
+                    if at == old {
+                        *at = new.to_string();
+                        let folder = notas_core::paths::parent_rel(back).to_string();
+                        *back = notas_core::paths::join_rel(&folder, name);
+                    }
+                }
+            }
+        });
+    }
+    if state.selected.peek().as_deref() != Some(old) {
+        return false;
+    }
+    let mut sel = state.selected;
+    sel.set(Some(new.to_string()));
+    if let Some((stamp, full)) = read_back {
+        // The note itself may have had links rewritten; what was typed meanwhile wins.
+        let typed = *state.save_state.peek() != SaveState::Saved;
+        if !typed && full != full_text(state, &state.doc.peek()) {
+            apply_disk_version(state, stamp, &full);
+        } else {
+            let mut st = state.disk;
+            st.set(Some(stamp));
+            bump(state.disk_gen);
+        }
+    }
+    resume_autosave(state);
+    true
+}
+
+/// Saves what was typed while the note was being renamed or moved.
+fn resume_autosave(state: AppState) {
+    if *state.save_state.peek() == SaveState::Saving {
+        schedule_autosave(state);
+    }
+}
+
+/// Moves a note to a folder of the vault (`""`: its root; created if missing).
+pub fn move_note(state: AppState, path: String, folder: String) {
+    close_popover(state);
+    let open = state.selected.peek().as_deref() == Some(path.as_str());
+    if open {
+        state.editor().send(EdCmd::Focus);
+    }
+    if notas_core::paths::parent_rel(&path) == folder {
+        return;
+    }
+    spawn_app(async move {
+        let _turn = rename_turn().await;
+        // Its name may have followed its first line meanwhile.
+        let path = match state.selected.peek().clone() {
+            Some(p)
+                if open
+                    && notas_core::paths::parent_rel(&p)
+                        == notas_core::paths::parent_rel(&path) =>
+            {
+                match auto_named_path() {
+                    Some(a) if a == p => p,
+                    _ => path,
+                }
+            }
+            _ => path,
+        };
+        let name = path.rsplit('/').next().unwrap_or(&path);
+        let to = notas_core::paths::join_rel(&folder, name);
+        relocate(state, path, to, true).await;
+    });
+}
+
+/// Moves the file and says so; `undo` offers to put it back.
+async fn relocate(state: AppState, from: String, to: String, undo: bool) {
+    let lang = state.lang();
+    if state.selected.peek().as_deref() == Some(from.as_str()) {
+        flush_autosave(state).await;
+        if *state.save_state.peek() == SaveState::Conflict {
+            toast(state, ToastKind::Error, tr(lang, "move_conflict"), None);
+            return;
+        }
+    }
+    let Some(vault) = state.vault.peek().clone() else {
+        return;
+    };
+    let f = from.clone();
+    let res = blocking(move || {
+        let new = vault.rename(&f, &to).map_err(|e| e.to_string())?;
+        let back = disk::read(&vault, &new);
+        Ok::<_, String>((new, back))
+    })
+    .await;
+    match res {
+        Some(Ok((new, back))) => {
+            log::info!("note moved: {from} -> {new}");
+            if adopt_path(state, &from, &new, back) {
+                // A taken name gets a number.
+                let name = stem(&new);
+                if name != stem(&from) {
+                    let (mut ti, mut to) = (state.title, state.title_orig);
+                    ti.set(name.clone());
+                    to.set(name);
+                }
+            }
+            let folder = match notas_core::paths::parent_rel(&new) {
+                "" => vault_name(state),
+                f => f.replace('/', " › "),
+            };
+            let action = undo.then(|| {
+                (
+                    tr(lang, "undo").to_string(),
+                    ToastAction::UndoMove(new.clone(), from.clone()),
+                )
+            });
+            let text = trf(lang, "moved_note", &[&folder]);
+            toast(state, ToastKind::Success, text, action);
+            reload(state);
+        }
+        Some(Err(e)) => {
+            log::error!("moving {from}: {e}");
+            let text = trf(lang, "move_failed", &[&e]);
+            toast(state, ToastKind::Error, text, None);
+            resume_autosave(state);
+        }
+        None => {}
+    }
 }
 
 // pins, trash, obsidian -------------------------------------------------------------------
@@ -1590,6 +1789,12 @@ pub fn run_toast_action(state: AppState, id: u64, action: ToastAction) {
                     ),
                     None => {}
                 }
+            });
+        }
+        ToastAction::UndoMove(from, to) => {
+            spawn_app(async move {
+                let _turn = rename_turn().await;
+                relocate(state, from, to, false).await;
             });
         }
         ToastAction::KeepMine(path) => resolve_conflict(state, path, true),

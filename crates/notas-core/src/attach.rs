@@ -5,7 +5,7 @@ use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 
 use crate::model::Lang;
-use crate::paths::normalize_rel;
+use crate::paths::{normalize_rel, parent_rel as parent};
 
 /// How new links are written (`.obsidian/app.json` → `newLinkFormat`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -140,10 +140,6 @@ pub fn encode_link_path(path: &str) -> String {
     out
 }
 
-fn parent(rel: &str) -> &str {
-    rel.rsplit_once('/').map_or("", |(p, _)| p)
-}
-
 fn file_name(rel: &str) -> &str {
     rel.rsplit('/').next().unwrap_or(rel)
 }
@@ -252,6 +248,70 @@ pub fn resolve_link<'a>(files: &'a [String], link: &str, note_rel: &str) -> Opti
         };
     }
     best
+}
+
+/// A note going from one vault path to another, to keep the links around it working.
+pub struct NoteMove<'a> {
+    /// Path before the move.
+    pub from: &'a str,
+    /// Path after the move.
+    pub to: &'a str,
+    /// Every file of the vault before the move.
+    pub before: &'a [String],
+    /// Every file of the vault after the move.
+    pub after: &'a [String],
+}
+
+impl NoteMove<'_> {
+    /// The new path for a link of `note_rel` (its path after the move) that the move would
+    /// break or lead to another file: the moved note's own links to files, and Markdown links
+    /// to it. Wikilinks to the note are the job of [`crate::links::rename_wikilinks`].
+    pub fn new_link(&self, note_rel: &str, link: &str, wiki: bool) -> Option<String> {
+        let own = note_rel == self.to;
+        let stem = |p: &str| {
+            let name = file_name(p).to_lowercase();
+            name.strip_suffix(".md").map(str::to_string).unwrap_or(name)
+        };
+        if !own && (wiki || stem(link) != stem(self.from)) {
+            return None;
+        }
+        let find = |files: &[String], note: &str| -> Option<String> {
+            resolve_link(files, link, note)
+                .or_else(|| resolve_link(files, &format!("{link}.md"), note))
+                .map(str::to_string)
+        };
+        let note_before = if own { self.from } else { note_rel };
+        let old = find(self.before, note_before)?;
+        if wiki && old == self.from {
+            return None;
+        }
+        let want = if old == self.from { self.to } else { &old };
+        // A Markdown link relative to its note must stay so: other programs don't search the
+        // vault for the file.
+        let relative = |note: &str, file: &str| {
+            join_within(parent(note), link)
+                .is_some_and(|p| p.eq_ignore_ascii_case(file) || format!("{p}.md") == file)
+        };
+        let strict = !wiki && relative(note_before, &old);
+        let works = if strict {
+            relative(note_rel, want)
+        } else {
+            find(self.after, note_rel).as_deref() == Some(want)
+        };
+        if works {
+            return None;
+        }
+        let new = if strict {
+            relative_path(parent(note_rel), want)
+        } else {
+            want.to_string()
+        };
+        Some(if link.to_lowercase().ends_with(".md") {
+            new
+        } else {
+            new.strip_suffix(".md").map(str::to_string).unwrap_or(new)
+        })
+    }
 }
 
 #[cfg(test)]

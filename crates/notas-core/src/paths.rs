@@ -346,6 +346,28 @@ pub fn join_rel(folder: &str, name: &str) -> String {
     }
 }
 
+/// Folder of a vault path (`""` at the root).
+pub fn parent_rel(rel: &str) -> &str {
+    rel.rsplit_once('/').map_or("", |(p, _)| p)
+}
+
+/// A folder path typed by the user, safe to create in the vault on any system; `None` when
+/// empty, hidden (`.git`) or leading out of the vault.
+pub fn clean_folder(typed: &str) -> Option<String> {
+    let mut out = Vec::new();
+    for seg in typed.split(['/', '\\']).map(str::trim) {
+        if seg.is_empty() {
+            continue;
+        }
+        let name = sanitize_filename(seg);
+        if seg.starts_with('.') || name.is_empty() {
+            return None;
+        }
+        out.push(name);
+    }
+    (!out.is_empty()).then(|| out.join("/"))
+}
+
 /// Adds `.md` if the path has no Markdown extension.
 pub fn with_md(path: &str) -> String {
     if path.to_ascii_lowercase().ends_with(".md") {

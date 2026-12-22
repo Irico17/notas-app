@@ -23,6 +23,23 @@
 .pop .pick-input { width: calc(100% - 12px); margin: 4px 6px 6px; min-width: 0; }
 .pop-empty { padding: 8px 10px; font-size: 12.5px; color: var(--fg-muted); }
 
+/* folder of the note: a quiet button in the page header that opens the picker */
+.page-head { position: relative; flex: none; width: 100%; max-width: var(--ed-line-width); margin: 0 var(--content-mx); }
+.page-head > .card-head, .page-head > .page-when { max-width: none; margin-left: 0; margin-right: 0; }
+.page-head > .page-when { justify-content: space-between; align-items: center; gap: 12px; text-align: left; }
+.folder-btn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; min-height: 24px; margin: -4px 0 -4px -6px; padding: 2px 6px; border-radius: var(--radius-sm); font: inherit; color: var(--fg-muted); }
+.folder-btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-btn .icon { flex: none; width: 12px; height: 12px; }
+.folder-btn:hover, .folder-btn[aria-expanded="true"] { background: var(--bg-hover); color: var(--fg); }
+.card-head > span, .page-when > span { flex: none; }
+.pop-left { position: absolute; top: calc(100% - 4px); left: 0; }
+:root[data-theme="bitacora"] .pop-left { left: calc(var(--margin-w) + 18px); }
+.folder-pop { max-width: calc(100vw - 32px); }
+.folder-list { max-height: min(300px, 45vh); overflow-y: auto; }
+.folder-list .pop-text { flex: 1; }
+.folder-list .pop-item.is-selected { background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--border-strong, var(--border)); }
+.folder-list .pop-item.is-active.is-selected { background: var(--accent-soft); }
+
 /* sidebar */
 .side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .side-item-muted { color: var(--side-fg-muted); }

@@ -69,6 +69,7 @@ pub enum Cmd {
     ViewDaily,
     ViewPinned,
     TogglePin,
+    MoveNote,
     OpenInObsidian,
     Reveal,
     ChooseFolder,
@@ -318,6 +319,7 @@ fn commands(state: AppState) -> Vec<(Cmd, String, &'static str, Option<&'static 
             "pin",
             None,
         ));
+        out.push((Cmd::MoveNote, t("move_to_dots"), "folder", None));
         out.push((Cmd::Reveal, t("reveal"), "reveal", None));
     }
     if is_obsidian {
@@ -755,6 +757,10 @@ pub fn run(state: AppState, cmd: Cmd) {
             if let Some(p) = state.selected.peek().clone() {
                 actions::toggle_pin(state, p);
             }
+        }
+        Cmd::MoveNote => {
+            let mut p = state.popover;
+            p.set(Popover::Folder(None));
         }
         Cmd::Reveal => {
             if let Some(p) = state.selected.peek().clone() {

@@ -13,13 +13,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::attach::{
     document_link, embed_link, join_within, link_style_from_obsidian, percent_decode, resolve_link,
-    LinkStyle,
+    LinkStyle, NoteMove,
 };
 use crate::compose::{append_separator, apply_append, plan_capture, render_template};
-use crate::links::{rename_wikilinks, LinkRename};
+use crate::links::{rename_wikilinks, rewrite_link_paths, LinkRename};
 use crate::meta::{file_stem, note_meta};
 use crate::model::{Capture, Destination, Lang, NoteMeta, VaultInfo, VaultLayout, View, WriteMode};
-use crate::paths::{join_rel, moment_matches, normalize_rel, sanitize_filename, with_md};
+use crate::paths::{
+    join_rel, moment_matches, normalize_rel, parent_rel, sanitize_filename, with_md,
+};
 use crate::search::search;
 use crate::settings::Settings;
 use crate::vault::{daily_template_from_obsidian, layout_from_obsidian, parse_obsidian_vaults};
@@ -82,10 +84,6 @@ fn atomic_create(path: &Path, bytes: &[u8]) -> Result<()> {
 fn ms(t: SystemTime) -> i64 {
     t.duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
-}
-
-fn parent_rel(rel: &str) -> &str {
-    rel.rsplit_once('/').map_or("", |(p, _)| p)
 }
 
 /// Splits `name.ext` into a safe stem and a lowercase extension.
@@ -655,7 +653,8 @@ impl Vault {
     /// Renames or moves a note. `to` is a vault-relative path; its file name is sanitized
     /// (`.md` kept), and a taken name gets ` 2`, ` 3`... like Obsidian. A case-only change
     /// renames in place. Then every `[[wikilink]]` to the note in the vault is updated (see
-    /// [`rename_wikilinks`]; each file rewritten atomically, best effort).
+    /// [`rename_wikilinks`]; each file rewritten atomically, best effort), and so are Markdown links
+    /// to it and the note's own relative links ([`NoteMove`]).
     /// Returns the new vault-relative path.
     pub fn rename(&self, from: &str, to: &str) -> Result<String> {
         self.rename_impl(from, to, true)
@@ -698,15 +697,19 @@ impl Vault {
         if let Some(dir) = dest.parent() {
             fs::create_dir_all(dir)?;
         }
+        let mut before = Vec::new();
+        if is_md && links {
+            let _ = walk(&self.root, "", &mut |r, _| before.push(r.to_string()));
+        }
         fs::rename(&src, &dest)?;
         if is_md && links {
-            self.update_links(&from, &target);
+            self.update_links(&from, &target, &before);
         }
         Ok(target)
     }
 
     /// Rewrites links to a renamed note in every note of the vault (best effort).
-    fn update_links(&self, old_rel: &str, new_rel: &str) {
+    fn update_links(&self, old_rel: &str, new_rel: &str, before: &[String]) {
         let Ok(paths) = self.note_paths() else { return };
         let stem_count = |stem: &str| {
             paths
@@ -722,13 +725,27 @@ impl Vault {
                     && stem_count(file_stem(old_rel)) == 1),
             new_bare_unique: stem_count(file_stem(new_rel)) <= 1,
         };
+        let after: Vec<String> = before
+            .iter()
+            .map(|f| if f == old_rel { new_rel } else { f }.to_string())
+            .collect();
+        let moved = NoteMove {
+            from: old_rel,
+            to: new_rel,
+            before,
+            after: &after,
+        };
         for p in &paths {
             let Ok(path) = self.resolve(p) else { continue };
             let Ok(bytes) = fs::read(&path) else { continue };
             let Ok(text) = String::from_utf8(bytes) else {
                 continue; // never rewrite files that are not valid UTF-8
             };
-            if let Some(new_text) = rename_wikilinks(&text, &r) {
+            let renamed = rename_wikilinks(&text, &r);
+            let current = renamed.as_deref().unwrap_or(&text);
+            let new_text =
+                rewrite_link_paths(current, |link, wiki| moved.new_link(p, link, wiki)).or(renamed);
+            if let Some(new_text) = new_text {
                 let _ = atomic_write(&path, new_text.as_bytes());
             }
         }
@@ -1423,6 +1440,49 @@ mod tests {
         assert_eq!(new, "Reunión de equipo 2.md");
         assert_eq!(v.read(&new).unwrap(), "Reunión de equipo\n");
         assert_eq!(v.read("Otra.md").unwrap(), "[[Reuni]]\n");
+    }
+
+    #[test]
+    fn moving_keeps_every_link_working() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::open(dir.path(), Lang::Es).unwrap();
+        fs::create_dir_all(dir.path().join("Inbox/img")).unwrap();
+        fs::write(dir.path().join("Inbox/img/a b.png"), "x").unwrap();
+        fs::write(dir.path().join("guia.pdf"), "x").unwrap();
+        v.write(
+            "Inbox/Otra.md",
+            "[r](Redes.md) [[Redes]] [[Inbox/Redes|x]]\n",
+        )
+        .unwrap();
+        v.write("Raiz.md", "[r](Inbox/Redes.md#IP) [z](Inbox/Otra.md)\n")
+            .unwrap();
+        let src = "![](img/a%20b.png) ![[img/a b.png|200]] ![[guia.pdf#page=2]] [o](Otra.md) \
+                   [[Otra]] [y](#Redes) [w](https://x.com/Otra.md) [n](nada.md) ![](../guia.pdf)\n";
+        v.write("Inbox/Redes.md", src).unwrap();
+
+        let new = v.rename("Inbox/Redes.md", "10 Notas/Red/Redes.md").unwrap();
+        assert_eq!(new, "10 Notas/Red/Redes.md");
+        assert_eq!(
+            v.read(&new).unwrap(),
+            "![](../../Inbox/img/a%20b.png) ![[img/a b.png|200]] ![[guia.pdf#page=2]] \
+             [o](../../Inbox/Otra.md) [[Otra]] [y](#Redes) [w](https://x.com/Otra.md) [n](nada.md) \
+             ![](../../guia.pdf)\n"
+        );
+        assert_eq!(
+            v.read("Inbox/Otra.md").unwrap(),
+            "[r](../10%20Notas/Red/Redes.md) [[Redes]] [[10 Notas/Red/Redes|x]]\n"
+        );
+        assert_eq!(
+            v.read("Raiz.md").unwrap(),
+            "[r](10%20Notas/Red/Redes.md#IP) [z](Inbox/Otra.md)\n"
+        );
+        // Undoing it leaves working links too.
+        assert_eq!(v.rename(&new, "Inbox/Redes.md").unwrap(), "Inbox/Redes.md");
+        assert!(v.read("Inbox/Redes.md").unwrap().contains("[o](Otra.md)"));
+        assert_eq!(
+            v.read("Raiz.md").unwrap(),
+            "[r](Inbox/Redes.md#IP) [z](Inbox/Otra.md)\n"
+        );
     }
 
     #[test]
