@@ -20,6 +20,7 @@ fn main() -> anyhow::Result<()> {
         LiveOptions {
             device,
             keep_audio: true,
+            backup: None,
         },
         Box::new(|ev| {
             let mut out = std::io::stdout().lock();

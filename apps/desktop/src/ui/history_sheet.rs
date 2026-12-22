@@ -47,6 +47,7 @@ pub fn HistorySheetView() -> Element {
             div {
                 class: "sheet history-sheet",
                 role: "dialog",
+                "aria-modal": "true",
                 "aria-label": tr(lang, "history_title"),
                 onclick: move |e| e.stop_propagation(),
                 div { class: "sheet-head",

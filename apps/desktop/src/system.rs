@@ -216,6 +216,28 @@ pub fn lower_thread_priority() {
     win::lower_thread_priority();
 }
 
+/// Asks the web view to give memory back while the window is hidden (`true`), or to work
+/// normally (`false`).
+pub fn webview_memory(low: bool) {
+    #[cfg(windows)]
+    {
+        use dioxus::desktop::wry::{MemoryUsageLevel, WebViewExtWindows};
+        let level = if low {
+            MemoryUsageLevel::Low
+        } else {
+            MemoryUsageLevel::Normal
+        };
+        if let Err(e) = dioxus::desktop::window()
+            .webview
+            .set_memory_usage_level(level)
+        {
+            log::debug!("web view memory level: {e}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = low;
+}
+
 // ---------------------------------------------------------------------------------------
 // Dark mode
 

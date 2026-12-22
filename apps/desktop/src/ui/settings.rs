@@ -37,6 +37,7 @@ pub fn SettingsSheet(tab: SettingsTab) -> Element {
             div {
                 class: "sheet",
                 role: "dialog",
+                "aria-modal": "true",
                 "aria-label": tr(lang, "settings"),
                 onclick: move |e| e.stop_propagation(),
                 div { class: "sheet-head",
@@ -198,7 +199,7 @@ fn GeneralTab() -> Element {
         }
         div { class: "sheet-section", {tr(lang, "section_shortcuts")} }
         div { class: "shortcut-list",
-            for (k, d) in [("Ctrl+O", "sc_switcher"), ("Ctrl+N", "sc_new"), ("Ctrl+Shift+N", "sc_from_template"), ("Ctrl+Enter", "sc_save"), ("Alt+1…4", "sc_dest"), ("Ctrl+F", "sc_search"), ("Ctrl+J", "sc_ai"), ("Ctrl+Shift+Space", "sc_dictate"), ("Ctrl+Shift+R", "sc_voice_note"), ("Ctrl+Shift+D", "sc_draw"), ("Ctrl+Shift+T", "sc_theme"), ("Ctrl+\\", "sc_sidebar"), ("Ctrl+L", "sc_task"), ("Ctrl+Alt+T", "sc_table"), ("Esc", "sc_esc")] {
+            for (k, d) in [("Ctrl+O", "sc_switcher"), ("Ctrl+N", "sc_new"), ("Ctrl+Shift+N", "sc_from_template"), ("Ctrl+Enter", "sc_save"), ("Alt+1…4", "sc_dest"), ("Ctrl+F", "sc_search"), ("Ctrl+J", "sc_ai"), ("Ctrl+Shift+Space", "sc_dictate"), ("Ctrl+Shift+R", "sc_voice_note"), ("Ctrl+Shift+D", "sc_draw"), ("Ctrl+Shift+G", "sc_glossary"), ("Ctrl+Shift+T", "sc_theme"), ("Ctrl+\\", "sc_sidebar"), ("Ctrl+L", "sc_task"), ("Ctrl+Alt+T", "sc_table"), ("Esc", "sc_esc")] {
                 div { class: "shortcut-row", key: "{k}",
                     span { {tr(lang, d)} }
                     span { class: "kbd", {crate::ui::display_keys(k)} }
@@ -416,6 +417,10 @@ fn VoiceTab() -> Element {
         Field { label: tr(lang, "keep_audio").to_string(), hint: Some(tr(lang, "keep_audio_hint").to_string()),
             input { r#type: "checkbox", class: "switch", checked: s.voice.keep_audio, "aria-label": tr(lang, "keep_audio"),
                 onchange: move |e| { let v = e.checked(); state.update_settings(|s| s.voice.keep_audio = v); } }
+        }
+        Field { label: tr(lang, "keep_loaded").to_string(), hint: Some(tr(lang, "keep_loaded_hint").to_string()),
+            input { r#type: "checkbox", class: "switch", checked: s.voice.keep_loaded, "aria-label": tr(lang, "keep_loaded"),
+                onchange: move |e| { let v = e.checked(); state.update_settings(|s| s.voice.keep_loaded = v); } }
         }
         div { class: "sheet-section", {tr(lang, "section_obsidian")} }
         Field { label: tr(lang, "bridge").to_string(), hint: Some(tr(lang, "bridge_hint").to_string()),

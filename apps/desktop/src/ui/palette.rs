@@ -223,6 +223,7 @@ pub fn PaletteView(palette: Palette) -> Element {
             div {
                 class: "palette",
                 role: "dialog",
+                "aria-modal": "true",
                 "aria-label": tr(lang, "pal_title"),
                 onclick: move |e| e.stop_propagation(),
                 div { class: "palette-head",

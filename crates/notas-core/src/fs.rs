@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::attach::{
     embed_link, join_within, link_style_from_obsidian, percent_decode, resolve_link, LinkStyle,
@@ -77,10 +78,8 @@ fn atomic_create(path: &Path, bytes: &[u8]) -> Result<()> {
     atomic_write(path, bytes)
 }
 
-fn modified_ms(meta: &fs::Metadata) -> i64 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+fn ms(t: SystemTime) -> i64 {
+    t.duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
 }
 
@@ -116,6 +115,69 @@ pub struct Vault {
     pub daily_template: Option<String>,
     /// How new embeds are written (`useMarkdownLinks` / `newLinkFormat` from `app.json`).
     pub links: LinkStyle,
+    /// What was parsed from the notes already read, valid while size and time match.
+    cache: MetaCache,
+}
+
+type MetaCache = Arc<Mutex<HashMap<String, Cached>>>;
+
+/// What the lists and the review need from one note.
+#[derive(Debug)]
+struct Cached {
+    len: u64,
+    mtime: Option<SystemTime>,
+    meta: NoteMeta,
+    cards: Vec<crate::cards::Card>,
+}
+
+/// A `.md` file found by a walk.
+struct Found {
+    rel: String,
+    path: PathBuf,
+    len: u64,
+    mtime: Option<SystemTime>,
+}
+
+/// Everything the main window lists, from one walk of the vault (see [`Vault::overview`]).
+#[derive(Debug, Clone, Default)]
+pub struct Overview {
+    /// Notes of the requested view and query, ordered like [`Vault::list`].
+    pub notes: Vec<NoteMeta>,
+    /// Every note path, pinned first, then newest first.
+    pub paths: Vec<String>,
+    /// Notes in the vault.
+    pub all: usize,
+    /// Notes in the inbox view.
+    pub inbox: usize,
+    /// Daily notes.
+    pub daily: usize,
+    /// Pinned notes.
+    pub pinned: usize,
+}
+
+/// Runs `f` over `items` on a few threads (file reads wait on the disk and the antivirus),
+/// keeping the order.
+fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .min(8);
+    if items.len() < 32 || threads < 2 {
+        return items.iter().map(f).collect();
+    }
+    let size = items.len().div_ceil(threads);
+    std::thread::scope(|s| {
+        let f = &f;
+        let jobs: Vec<_> = items
+            .chunks(size)
+            .map(|c| s.spawn(move || c.iter().map(f).collect::<Vec<R>>()))
+            .collect();
+        jobs.into_iter()
+            .flat_map(|j| match j.join() {
+                Ok(v) => v,
+                Err(p) => std::panic::resume_unwind(p),
+            })
+            .collect()
+    })
 }
 
 impl Vault {
@@ -161,6 +223,7 @@ impl Vault {
             root,
             layout,
             lang,
+            cache: MetaCache::default(),
         })
     }
 
@@ -320,16 +383,14 @@ impl Vault {
     pub fn scan_stamp(&self, skip: Option<&str>) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        let _ = walk(&self.root, "", &mut |rel, path| {
-            if !rel.to_ascii_lowercase().ends_with(".md") || skip == Some(rel) {
-                return;
+        for f in self.found().unwrap_or_default() {
+            if skip == Some(f.rel.as_str()) {
+                continue;
             }
-            rel.hash(&mut h);
-            if let Ok(m) = fs::metadata(path) {
-                m.len().hash(&mut h);
-                modified_ms(&m).hash(&mut h);
-            }
-        });
+            f.rel.hash(&mut h);
+            f.len.hash(&mut h);
+            f.mtime.hash(&mut h);
+        }
         h.finish()
     }
 
@@ -356,23 +417,84 @@ impl Vault {
         }
     }
 
-    /// Notes of a view. Without a query: pinned first (newest first), then newest first.
-    /// With a query: ordered by [`search`] relevance (ties newest first).
-    pub fn list(&self, view: View, query: &str, pins: &[String]) -> Result<Vec<NoteMeta>> {
-        let mut metas = Vec::new();
-        let mut bodies = HashMap::new();
-        walk(&self.root, "", &mut |rel, path| {
-            if !rel.to_ascii_lowercase().ends_with(".md") || !self.in_view(rel, view, pins) {
+    /// Every `.md` file with its size and time, taken from the directory listing (no file is
+    /// opened, which on Windows costs an antivirus scan each).
+    fn found(&self) -> Result<Vec<Found>> {
+        let mut out = Vec::new();
+        walk_entries(&self.root, "", &mut |rel, entry| {
+            if !rel.to_ascii_lowercase().ends_with(".md") {
                 return;
             }
-            let Ok(meta) = fs::metadata(path) else { return };
-            let Ok(bytes) = fs::read(path) else { return };
-            let content = String::from_utf8_lossy(&bytes).into_owned();
-            let mut m = note_meta(rel, &content, modified_ms(&meta));
-            m.pinned = pins.iter().any(|p| p == rel);
-            bodies.insert(rel.to_string(), content);
-            metas.push(m);
+            let Ok(meta) = entry.metadata() else { return };
+            out.push(Found {
+                rel: rel.to_string(),
+                path: entry.path(),
+                len: meta.len(),
+                mtime: meta.modified().ok(),
+            });
         })?;
+        Ok(out)
+    }
+
+    /// Metadata of `files`, reading only the ones that changed since the last time.
+    fn metas(&self, files: &[Found], pins: &[String]) -> Vec<NoteMeta> {
+        let known: Vec<Option<NoteMeta>> = {
+            let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+            files
+                .iter()
+                .map(|f| {
+                    cache
+                        .get(&f.rel)
+                        .filter(|c| c.len == f.len && c.mtime == f.mtime)
+                        .map(|c| c.meta.clone())
+                })
+                .collect()
+        };
+        let missing: Vec<&Found> = files
+            .iter()
+            .zip(&known)
+            .filter(|(_, k)| k.is_none())
+            .map(|(f, _)| f)
+            .collect();
+        let read = parallel(&missing, |f| {
+            let bytes = fs::read(&f.path).ok()?;
+            let text = String::from_utf8_lossy(&bytes);
+            Some((
+                note_meta(&f.rel, &text, f.mtime.map_or(0, ms)),
+                crate::cards::cards(&text),
+            ))
+        });
+        let read: Vec<Option<NoteMeta>> = {
+            let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+            missing
+                .iter()
+                .zip(read)
+                .map(|(f, r)| {
+                    let (meta, cards) = r?;
+                    let c = Cached {
+                        len: f.len,
+                        mtime: f.mtime,
+                        meta: meta.clone(),
+                        cards,
+                    };
+                    cache.insert(f.rel.clone(), c);
+                    Some(meta)
+                })
+                .collect()
+        };
+        let mut read = read.into_iter();
+        known
+            .into_iter()
+            .filter_map(|k| k.or_else(|| read.next().flatten()))
+            .map(|mut m| {
+                m.pinned = pins.contains(&m.path);
+                m
+            })
+            .collect()
+    }
+
+    /// Orders `metas` (see [`Vault::list`]); a query reads the notes' text.
+    fn order(&self, mut metas: Vec<NoteMeta>, query: &str) -> Vec<NoteMeta> {
         metas.sort_by(|a, b| {
             b.modified_ms
                 .cmp(&a.modified_ms)
@@ -380,11 +502,75 @@ impl Vault {
         });
         if query.trim().is_empty() {
             metas.sort_by_key(|m| !m.pinned); // stable: keeps newest first inside each group
-            return Ok(metas);
+            return metas;
         }
+        let bodies: HashMap<String, String> = parallel(&metas, |m| {
+            let bytes = fs::read(self.root.join(&m.path)).unwrap_or_default();
+            (m.path.clone(), String::from_utf8_lossy(&bytes).into_owned())
+        })
+        .into_iter()
+        .collect();
         let order = search(&metas, &|p| bodies.get(p).cloned(), query);
         let mut slots: Vec<Option<NoteMeta>> = metas.into_iter().map(Some).collect();
-        Ok(order.into_iter().filter_map(|i| slots[i].take()).collect())
+        order.into_iter().filter_map(|i| slots[i].take()).collect()
+    }
+
+    /// Notes of a view. Without a query: pinned first (newest first), then newest first.
+    /// With a query: ordered by [`search`] relevance (ties newest first).
+    pub fn list(&self, view: View, query: &str, pins: &[String]) -> Result<Vec<NoteMeta>> {
+        let mut files = self.found()?;
+        files.retain(|f| self.in_view(&f.rel, view, pins));
+        Ok(self.order(self.metas(&files, pins), query))
+    }
+
+    /// The list of a view plus the counts and paths of the whole vault, in one walk.
+    pub fn overview(&self, view: View, query: &str, pins: &[String]) -> Result<Overview> {
+        let files = self.found()?;
+        {
+            // Forget deleted and renamed notes.
+            let live: std::collections::HashSet<&str> =
+                files.iter().map(|f| f.rel.as_str()).collect();
+            let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+            cache.retain(|k, _| live.contains(k.as_str()));
+        }
+        let all = self.order(self.metas(&files, pins), "");
+        let count = |v: View| {
+            all.iter()
+                .filter(|m| self.in_view(&m.path, v, pins))
+                .count()
+        };
+        let (inbox, daily, pinned) = (count(View::Inbox), count(View::Daily), count(View::Pinned));
+        let paths = all.iter().map(|m| m.path.clone()).collect();
+        let total = all.len();
+        let mut notes = all;
+        notes.retain(|m| self.in_view(&m.path, view, pins));
+        if !query.trim().is_empty() {
+            notes = self.order(notes, query);
+        }
+        Ok(Overview {
+            notes,
+            paths,
+            all: total,
+            inbox,
+            daily,
+            pinned,
+        })
+    }
+
+    /// Study cards (`term::meaning`) of every note outside `skip_folder` (the templates), with
+    /// the note each comes from.
+    pub fn cards(&self, skip_folder: Option<&str>) -> Result<Vec<(String, crate::cards::Card)>> {
+        let mut files = self.found()?;
+        if let Some(d) = skip_folder.filter(|d| !d.is_empty()) {
+            files.retain(|f| !f.rel.starts_with(&format!("{d}/")));
+        }
+        self.metas(&files, &[]); // fills the cache with what changed
+        let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(files
+            .into_iter()
+            .filter_map(|f| cache.get(&f.rel).map(|c| (f.rel, c.cards.clone())))
+            .flat_map(|(rel, cs)| cs.into_iter().map(move |c| (rel.clone(), c)))
+            .collect())
     }
 
     /// Reads a note (or any text file) of the vault.
@@ -741,6 +927,11 @@ fn same_file(a: &Path, b: &Path) -> bool {
 
 /// Recursively visits files under `dir`, skipping names that start with `.`.
 fn walk(dir: &Path, prefix: &str, f: &mut dyn FnMut(&str, &Path)) -> Result<()> {
+    walk_entries(dir, prefix, &mut |rel, e| f(rel, &e.path()))
+}
+
+/// [`walk`] giving the directory entry, whose size and time come with the listing.
+fn walk_entries(dir: &Path, prefix: &str, f: &mut dyn FnMut(&str, &fs::DirEntry)) -> Result<()> {
     let mut entries: Vec<_> = fs::read_dir(dir)?.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
@@ -755,9 +946,9 @@ fn walk(dir: &Path, prefix: &str, f: &mut dyn FnMut(&str, &Path)) -> Result<()> 
         };
         let Ok(ft) = entry.file_type() else { continue };
         if ft.is_dir() {
-            let _ = walk(&entry.path(), &rel, f);
+            let _ = walk_entries(&entry.path(), &rel, f);
         } else if ft.is_file() {
-            f(&rel, &entry.path());
+            f(&rel, &entry);
         }
     }
     Ok(())
@@ -1240,6 +1431,34 @@ mod tests {
         // `..` never escapes the vault.
         let p = v.rename("Otra.md", "../x").unwrap();
         assert!(!p.contains("..") && dir.path().join(&p).is_file(), "{p}");
+    }
+
+    #[test]
+    fn overview_matches_list_and_follows_changes() {
+        let dir = std::env::temp_dir().join(format!("notas-overview-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let v = Vault::open(&dir, Lang::Es).unwrap();
+        for i in 0..60 {
+            v.write(&format!("c{}/n{i}.md", i % 3), &format!("texto {i}"))
+                .unwrap();
+        }
+        let pins = vec!["c1/n1.md".to_string()];
+        let o = v.overview(View::All, "", &pins).unwrap();
+        assert_eq!(o.notes, v.list(View::All, "", &pins).unwrap());
+        assert_eq!((o.all, o.pinned, o.paths.len()), (60, 1, 60));
+        assert_eq!(o.paths[0], "c1/n1.md");
+        // Edited, deleted and pinned notes show up at once (nothing stale from the cache).
+        v.write("c0/n0.md", "otra cosa distinta").unwrap();
+        fs::remove_file(dir.join("c2/n2.md")).unwrap();
+        let o = v.overview(View::All, "distinta", &[]).unwrap();
+        assert_eq!((o.all, o.pinned, o.notes.len()), (59, 0, 1));
+        assert_eq!(o.notes[0].preview, "otra cosa distinta");
+        v.write("Plantillas/p.md", "a::b").unwrap();
+        v.write("g.md", "IDS::detecta").unwrap();
+        let cards = v.cards(Some("Plantillas")).unwrap();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].0, "g.md");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

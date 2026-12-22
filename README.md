@@ -51,6 +51,10 @@ Verifica las descargas con `SHA256SUMS.txt`.
 |---|---|
 | `Ctrl+Alt+N` / `⌘⌥N` | Mostrar u ocultar Notas (configurable) |
 | `Ctrl+Shift+Space` | Iniciar o detener el dictado |
+| `Ctrl+Shift+R` | Empezar o detener una nota de voz (audio y transcripción) |
+| `Ctrl+Shift+D` | Insertar un dibujo o diagrama |
+| `Ctrl+Shift+G` | Añadir la palabra al glosario, para repasarla después |
+| `Ctrl+O` | Búsqueda rápida de notas y comandos |
 | `Ctrl+N` | Nota nueva |
 | `Ctrl+J` | Acciones de IA |
 | `Ctrl+Shift+T` | Cambiar de tema |

@@ -198,6 +198,7 @@ fn remember_geometry(state: AppState) {
 
 pub fn show_window() {
     let win = dioxus::desktop::window();
+    system::webview_memory(false);
     win.window.set_visible(true);
     if win.window.is_minimized() {
         win.window.set_minimized(false);
@@ -214,6 +215,7 @@ pub fn hide_window(state: AppState) {
     flush_now(state);
     save_draft(state);
     dioxus::desktop::window().window.set_visible(false);
+    system::webview_memory(true);
 }
 
 /// Visible, not minimized and in front (the keyboard goes to it).
@@ -231,15 +233,31 @@ pub fn toggle_window(state: AppState) {
         hide_window(state);
     } else {
         show_window();
-        fresh_note(state);
+        // Recording or drawing goes on in the note it belongs to.
+        if !state.dictation.peek().active() && !*state.board_open.peek() {
+            fresh_note(state);
+        }
     }
 }
 
 pub fn quit(state: AppState) {
     remember_geometry(state);
-    if let Some(id) = state.dictation.peek().id() {
-        let _ = voice::stop(voice::Owner::App(id));
+    if state.dictation.peek().active() || SAVING_AUDIO.load(Ordering::SeqCst) {
+        // Put the end of the recording and its transcription in the note first.
+        dioxus::desktop::window().window.set_visible(false);
+        spawn_app(async move {
+            finish_voice(state).await;
+            let text = editor::get_text(state).await;
+            on_doc_change(state, text);
+            promote_compose(state).await;
+            quit_now(state);
+        });
+        return;
     }
+    quit_now(state);
+}
+
+fn quit_now(state: AppState) {
     voice::cancel_download();
     ws_bridge::shutdown();
     save_draft(state);
@@ -263,6 +281,7 @@ pub fn make_vault(root: &Path, lang: Lang, s: &notas_core::Settings) -> Result<V
 /// Switches to another vault / folder.
 pub fn open_vault(state: AppState, root: PathBuf) {
     spawn_app(async move {
+        finish_voice(state).await;
         flush_autosave(state).await;
         let lang = state.lang();
         let settings = state.settings.peek().clone();
@@ -340,42 +359,38 @@ pub fn reload(state: AppState) {
         let res = blocking(move || {
             // Fingerprint first: a change made while listing shows up at the next poll.
             let stamp = vault.scan_stamp(skip.as_deref());
-            let all = vault.list(View::All, "", &pins);
-            let list = if view == View::All && query.trim().is_empty() {
-                all.as_ref().map(Clone::clone).map_err(|e| e.to_string())
-            } else {
-                vault.list(view, &query, &pins).map_err(|e| e.to_string())
-            };
-            let count = |v: View| vault.list(v, "", &pins).map(|l| l.len()).unwrap_or(0);
-            let all = all.ok();
-            let counts = Counts {
-                all: all.as_ref().map_or(0, Vec::len),
-                inbox: count(View::Inbox),
-                daily: count(View::Daily),
-                pinned: all
-                    .as_ref()
-                    .map_or(0, |l| l.iter().filter(|m| m.pinned).count()),
-            };
-            let paths: Vec<String> = all
-                .map(|l| l.into_iter().map(|m| m.path).collect())
-                .unwrap_or_default();
-            (list, counts, paths, (skip, stamp))
+            let res = vault
+                .overview(view, &query, &pins)
+                .map_err(|e| e.to_string());
+            (res, (skip, stamp))
         })
         .await;
         if *state.reload.peek() != gen {
             return; // a newer reload is running
         }
         loading.set(false);
-        let Some((list, counts, paths, stamp)) = res else {
+        let Some((res, stamp)) = res else {
             return;
         };
         log::debug!("list reloaded in {:?}", started.elapsed());
         let mut vs = state.vault_stamp;
         vs.set(Some(stamp));
-        match list {
-            Ok(l) => {
+        match res {
+            Ok(o) => {
+                let mut c = state.counts;
+                c.set(Counts {
+                    all: o.all,
+                    inbox: o.inbox,
+                    daily: o.daily,
+                    pinned: o.pinned,
+                });
                 let mut n = state.notes;
-                n.set(l);
+                n.set(o.notes);
+                let mut ap = state.all_paths;
+                if *ap.peek() != o.paths {
+                    state.editor().send(EdCmd::SetNotes(o.paths.clone()));
+                    ap.set(o.paths);
+                }
             }
             Err(e) => {
                 log::error!("listing notes: {e}");
@@ -387,11 +402,6 @@ pub fn reload(state: AppState) {
                 );
             }
         }
-        let mut c = state.counts;
-        c.set(counts);
-        state.editor().send(EdCmd::SetNotes(paths.clone()));
-        let mut ap = state.all_paths;
-        ap.set(paths);
     });
 }
 
@@ -436,6 +446,10 @@ pub fn open_note(state: AppState, path: String) {
     let mut pane = state.pane_editor;
     pane.set(true);
     spawn_app(async move {
+        if state.selected.peek().as_deref() != Some(path.as_str()) {
+            finish_voice(state).await;
+            clear_ai(state);
+        }
         flush_autosave(state).await;
         if state.is_compose() {
             promote_compose(state).await;
@@ -556,6 +570,7 @@ fn stash_compose(state: AppState) {
 }
 
 fn restore_compose(state: AppState) {
+    clear_ai(state);
     let (doc, title, tags) = state.draft.peek().clone().unwrap_or_default();
     let mut d = state.doc;
     d.set(doc.clone());
@@ -586,6 +601,7 @@ pub fn new_note(state: AppState, focus: bool) {
     let mut pane = state.pane_editor;
     pane.set(true);
     spawn_app(async move {
+        finish_voice(state).await;
         flush_autosave(state).await;
         if state.selected.peek().is_some() {
             let mut sel = state.selected;
@@ -731,7 +747,7 @@ fn raise_conflict(state: AppState, path: &str, check: &Check) {
 }
 
 /// Applies a newer disk version of the open note (no unsaved edits, or "Cargar del disco").
-fn apply_disk_version(state: AppState, stamp: disk::DiskStamp, full: &str) {
+pub(crate) fn apply_disk_version(state: AppState, stamp: disk::DiskStamp, full: &str) {
     let path = stamp.path.clone();
     let text = load_text(state, stamp, full);
     if let Some(dt) = notas_core::frontmatter_created(full) {
@@ -1111,6 +1127,7 @@ pub fn fresh_note(state: AppState) {
     let mut pane = state.pane_editor;
     pane.set(true);
     spawn_app(async move {
+        finish_voice(state).await;
         while PROMOTING.load(Ordering::SeqCst) {
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
@@ -1721,6 +1738,12 @@ pub fn on_drawing(state: AppState, name: String, svg: String) {
         return;
     };
     if svg.len() as u64 > notas_core::MAX_ATTACHMENT_BYTES {
+        toast(
+            state,
+            ToastKind::Error,
+            trf(state.lang(), "attach_failed", &["> 64 MB"]),
+            None,
+        );
         return;
     }
     let note_rel = current_note_rel(state, &vault);
@@ -1843,8 +1866,8 @@ fn start_dictation(state: AppState) {
 
 fn start_session(state: AppState, note: bool) {
     let mut vn = state.voice_note;
-    vn.set(note);
     if !voice::models_ready() {
+        vn.set(note);
         let mut m = state.model;
         m.with_mut(|m| {
             m.card = true;
@@ -1868,11 +1891,134 @@ fn start_session(state: AppState, note: bool) {
     e.set(0);
     let device = state.settings.peek().voice.device.clone();
     let keep_audio = note || state.settings.peek().voice.keep_audio;
-    voice::start_app(id, device, keep_audio);
+    vn.set(note);
+    let backup = keep_audio.then(|| {
+        config_dir().join(format!(
+            "{BACKUP_PREFIX}{}.pcm",
+            chrono::Local::now().format("%Y%m%d-%H%M%S%3f")
+        ))
+    });
+    *BACKUP.lock().unwrap_or_else(|e| e.into_inner()) = backup.clone();
+    voice::start_app(id, device, keep_audio, backup);
     if note {
         state.editor().send(EdCmd::VoiceAnchor(true));
     }
     state.editor().send(EdCmd::Focus);
+}
+
+const BACKUP_PREFIX: &str = "grabacion-";
+/// The file the running recording is also written to; deleted once the audio is in the vault.
+static BACKUP: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// The audio of a finished session is being written to the vault.
+static SAVING_AUDIO: AtomicBool = AtomicBool::new(false);
+
+/// Takes the backup of the session that just ended (another one may start right away).
+fn take_backup() -> Option<PathBuf> {
+    BACKUP.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+fn discard_backup(backup: Option<PathBuf>) {
+    if let Some(p) = backup {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// Stops a running dictation or voice note and waits until its last words and its audio are
+/// in the note, so that changing notes (or quitting) neither loses them nor moves them to
+/// another note.
+async fn finish_voice(state: AppState) {
+    let recording = matches!(
+        *state.dictation.peek(),
+        Dictation::Starting(_) | Dictation::Recording { .. }
+    );
+    if recording {
+        toggle_dictation(state);
+    }
+    let pending = || state.dictation.peek().active() || SAVING_AUDIO.load(Ordering::SeqCst);
+    if !pending() {
+        return;
+    }
+    let start = Instant::now();
+    while pending() && start.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+    // The editor reports its last change ~60 ms after it.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+}
+
+/// Recordings left behind by a crash or a forced close become notes.
+pub fn recover_recordings(state: AppState) {
+    spawn_app(async move {
+        // The vault opens in the background.
+        for _ in 0..100 {
+            if state.vault.peek().is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let Some(vault) = state.vault.peek().clone() else {
+            return;
+        };
+        let title = t(state, "recovered_note").to_string();
+        let audio = t(state, "voice_note_name").to_string();
+        let current = BACKUP.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let saved = blocking(move || {
+            let mut saved = Vec::new();
+            for f in std::fs::read_dir(config_dir())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let name = f.file_name().to_string_lossy().into_owned();
+                let Some(stamp) = name
+                    .strip_prefix(BACKUP_PREFIX)
+                    .and_then(|n| n.strip_suffix(".pcm"))
+                else {
+                    continue;
+                };
+                if current.as_deref() == Some(f.path().as_path()) {
+                    continue;
+                }
+                let Ok(bytes) = std::fs::read(f.path()) else {
+                    continue;
+                };
+                if let Some(wav) = notas_voice::recover_pcm(&bytes) {
+                    let stamp: String = stamp.chars().take(15).collect();
+                    let rel = notas_core::paths::join_rel(
+                        &vault.layout.notes_folder,
+                        &format!("{title} {stamp}.md"),
+                    );
+                    let res = vault
+                        .save_attachment(&rel, &format!("{audio} {stamp}.wav"), &wav)
+                        .and_then(|a| vault.create_note(&rel, &format!("![[{a}]]\n")));
+                    match res {
+                        Ok(rel) => {
+                            log::info!("interrupted recording saved to {rel}");
+                            saved.push(rel);
+                        }
+                        Err(e) => {
+                            log::error!("recovering {name}: {e}");
+                            continue; // keep it for the next start
+                        }
+                    }
+                }
+                let _ = std::fs::remove_file(f.path());
+            }
+            saved
+        })
+        .await
+        .unwrap_or_default();
+        if let Some(rel) = saved.last().cloned() {
+            toast_full(
+                state,
+                ToastKind::Info,
+                t(state, "recovered_toast"),
+                vec![(t(state, "open").to_string(), ToastAction::Open(rel))],
+                true,
+            );
+            reload(state);
+        }
+    });
 }
 
 fn friendly_voice_error(state: AppState, e: &str) -> String {
@@ -1902,9 +2048,19 @@ fn handle_voice(state: AppState, id: u64, ev: VoiceEvent) {
     }
     if let Dictation::Starting(_) = cur {
         let mut d = state.dictation;
-        d.set(Dictation::Recording {
-            id,
-            since: Instant::now(),
+        let since = Instant::now();
+        d.set(Dictation::Recording { id, since });
+        // The clock, only while recording.
+        spawn_app(async move {
+            while matches!(&*state.dictation.peek(), Dictation::Recording { id: i, .. } if *i == id)
+            {
+                let s = since.elapsed().as_secs();
+                let mut e = state.elapsed;
+                if *e.peek() != s {
+                    e.set(s);
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
         });
     }
     match ev {
@@ -1952,6 +2108,8 @@ fn on_voice_stopped(state: AppState, id: u64, wav: Option<Vec<u8>>) {
     let note = *state.voice_note.peek();
     let mut vn = state.voice_note;
     vn.set(false);
+    // Kept on disk when the audio cannot be saved: the next start recovers it.
+    let backup = take_backup();
     let Some(wav) = wav else {
         if note {
             state.editor().send(EdCmd::VoiceAnchor(false));
@@ -1967,7 +2125,9 @@ fn on_voice_stopped(state: AppState, id: u64, wav: Option<Vec<u8>>) {
         t(state, "voice_note_name"),
         chrono::Local::now().format("%Y%m%d %H%M%S")
     );
+    SAVING_AUDIO.store(true, Ordering::SeqCst);
     spawn_app(async move {
+        let _done = Defer(|| SAVING_AUDIO.store(false, Ordering::SeqCst));
         let res = blocking(move || {
             vault
                 .save_attachment(&note_rel, &name, &wav)
@@ -1976,6 +2136,7 @@ fn on_voice_stopped(state: AppState, id: u64, wav: Option<Vec<u8>>) {
         .await;
         match res {
             Some(Ok(saved)) => {
+                discard_backup(backup);
                 let url = attachment_url(&saved);
                 state.editor().send(if note {
                     EdCmd::AddMediaAtAnchor(saved, url)
@@ -2081,6 +2242,14 @@ fn on_ai_done(state: AppState, id: u64, res: Result<String, String>) {
         },
         Err(e) => AiUi::Error(e),
     });
+}
+
+/// Another note opens: a result made for the previous one must not be applied to it.
+fn clear_ai(state: AppState) {
+    let mut a = state.ai;
+    if !matches!(*a.peek(), AiUi::Idle) {
+        a.set(AiUi::Idle);
+    }
 }
 
 pub fn ai_replace(state: AppState) {
@@ -2239,6 +2408,7 @@ pub fn on_key(state: AppState, combo: &str) {
         "Mod+Shift+Space" => toggle_dictation(state),
         "Mod+Shift+R" => toggle_voice_note(state),
         "Mod+Shift+D" => new_drawing(state),
+        "Mod+Shift+G" => crate::review::add_word(state),
         "Mod+Shift+T" => cycle_theme(state),
         "Mod+\\" => toggle_sidebar(state),
         "Mod+," => {
@@ -2286,6 +2456,8 @@ fn escape(state: AppState) {
     {
         let mut a = state.ai;
         a.set(AiUi::Idle);
+    } else if crate::review::REVIEW.peek().is_some() {
+        crate::review::close();
     } else if crate::history::HISTORY.peek().is_some() {
         crate::history::close();
     } else if state.sync_sheet.peek().is_some() {
@@ -2336,6 +2508,12 @@ pub fn handle_event(state: AppState, ev: AppEvent) {
             if state.dictation.peek().id() == Some(id) {
                 let mut d = state.dictation;
                 d.set(Dictation::Idle);
+                discard_backup(take_backup());
+                let mut vn = state.voice_note;
+                if *vn.peek() {
+                    vn.set(false);
+                    state.editor().send(EdCmd::VoiceAnchor(false));
+                }
                 toast(
                     state,
                     ToastKind::Error,

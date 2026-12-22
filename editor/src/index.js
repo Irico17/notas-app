@@ -355,6 +355,14 @@ API.insert = (id, text) => {
 API.replaceSelection = API.insert;
 API.insertTable = (id) => { const i = need(id); if (i) { insertTable(i.view); i.view.focus(); } };
 API.selection = (id) => { const i = need(id); if (!i) return ""; const s = i.view.state.selection.main; return i.view.state.sliceDoc(s.from, s.to); };
+// The selection, or the word at the cursor.
+API.word = (id) => {
+  const i = need(id); if (!i) return "";
+  const st = i.view.state, s = st.selection.main;
+  if (!s.empty) return st.sliceDoc(s.from, s.to);
+  const w = st.wordAt(s.head);
+  return w ? st.sliceDoc(w.from, w.to) : "";
+};
 // pos: number | "start" | "end"
 API.setCursor = (id, pos) => {
   const i = need(id); if (!i) return;
@@ -538,9 +546,11 @@ API.openDraw = (id, name, svgText) => {
       if (name) drawingSaved(i.view, name, svg);
       if (i.onDrawing) { try { i.onDrawing({ name: name || "", svg }); } catch (e) { console.error(e); } }
     },
-    onClose: () => i.view.focus(),
+    onClose: () => { if (i.onBoard) i.onBoard(false); i.view.focus(); },
   });
+  if (i.onBoard) i.onBoard(true);
 };
+API.onBoard = (id, cb) => { const i = need(id); if (i) i.onBoard = cb; };
 API.onDrawing = (id, cb) => { const i = need(id); if (i) i.onDrawing = cb; };
 setDrawingHandler((name, text, el) => {
   for (const i of instances.values()) {

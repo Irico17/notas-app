@@ -39,6 +39,9 @@ fn when_label(lang: Lang, ms: i64, today: NaiveDate) -> String {
     }
 }
 
+/// Rows rendered at first and added each time the end gets near.
+const PAGE: usize = 120;
+
 struct Group {
     label: String,
     items: Vec<NoteMeta>,
@@ -94,7 +97,16 @@ pub fn NoteList() -> Element {
         .and_then(|v| v.root.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_default();
     let today = Local::now().date_naive();
-    let groups = group(lang, &notes, searching);
+    // Rows are added as the list is scrolled: thousands at once would freeze the window.
+    let mut shown = use_signal(|| PAGE);
+    use_effect(move || {
+        // Another view, search or vault starts from the top.
+        let _ = (state.view.read(), state.query.read(), state.vault.read());
+        shown.set(PAGE);
+    });
+    let total = notes.len();
+    let visible = (shown)().min(total);
+    let groups = group(lang, &notes[..visible], searching);
     let loading = (state.list_loading)();
     let no_vault = state.vault.read().is_none();
     let title_key = match view {
@@ -158,6 +170,12 @@ pub fn NoteList() -> Element {
                 }
             }
             div { class: "list-scroll",
+                onscroll: move |e| {
+                    let left = e.scroll_height() as f64 - e.scroll_top() - e.client_height() as f64;
+                    if left < 900.0 && *shown.peek() < total {
+                        shown += PAGE;
+                    }
+                },
                 if (state.first_run)() && !no_vault && !searching {
                     Welcome {}
                 }
@@ -190,6 +208,7 @@ pub fn NoteList() -> Element {
                                     key: "{n.path}",
                                     class: cls("list-item", &[(active, "is-active"), (n.pinned, "is-pinned")]),
                                     title: "{n.path}",
+                                    "aria-current": if active { "true" },
                                     onclick: move |_| actions::open_note(state, p_open.clone()),
                                     oncontextmenu: move |e| {
                                         e.prevent_default();
@@ -313,26 +332,26 @@ pub fn ItemMenu(path: String, x: f64, y: f64) -> Element {
     let style = format!("position:fixed; left:min({x}px, calc(100vw - 230px)); top:min({y}px, calc(100vh - 230px));");
     rsx! {
         div { class: "pop", role: "menu", style: "{style}",
-            button { class: "pop-item", onclick: move |_| actions::toggle_pin(state, p1.clone()),
+            button { class: "pop-item", role: "menuitem", onclick: move |_| actions::toggle_pin(state, p1.clone()),
                 Icon { name: "pin" }
                 {tr(lang, if pinned { "unpin" } else { "pin" })}
             }
             if is_obsidian {
-                button { class: "pop-item", onclick: move |_| actions::open_in_obsidian(state, Some(p2.clone())),
+                button { class: "pop-item", role: "menuitem", onclick: move |_| actions::open_in_obsidian(state, Some(p2.clone())),
                     Icon { name: "share" }
                     {tr(lang, "open_in_obsidian")}
                 }
             }
-            button { class: "pop-item", onclick: move |_| actions::reveal_note(state, p3.clone()),
+            button { class: "pop-item", role: "menuitem", onclick: move |_| actions::reveal_note(state, p3.clone()),
                 Icon { name: "reveal" }
                 {tr(lang, "reveal")}
             }
-            button { class: "pop-item", onclick: move |_| crate::sync::open_for_note(state, p5.clone()),
+            button { class: "pop-item", role: "menuitem", onclick: move |_| crate::sync::open_for_note(state, p5.clone()),
                 Icon { name: "cloud" }
                 {tr(lang, "sync_note_folder")}
             }
             div { class: "pop-sep" }
-            button { class: "pop-item is-danger", onclick: move |_| actions::trash_note(state, p4.clone()),
+            button { class: "pop-item is-danger", role: "menuitem", onclick: move |_| actions::trash_note(state, p4.clone()),
                 Icon { name: "trash" }
                 {tr(lang, "delete_note")}
             }

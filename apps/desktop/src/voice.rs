@@ -1,6 +1,7 @@
 //! Owns the one live microphone session of the process (UI dictation, the settings mic test
 //! or the Obsidian bridge) and the model download.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -106,12 +107,19 @@ pub fn stop(owner: Owner) -> Option<Vec<u8>> {
 }
 
 /// Starts app dictation in a background thread; results arrive on the bus.
-pub fn start_app(id: u64, device: Option<String>, keep_audio: bool) {
+///
+/// With `keep_audio` the recording is also written to `backup` as it goes.
+pub fn start_app(id: u64, device: Option<String>, keep_audio: bool, backup: Option<PathBuf>) {
     let _ = std::thread::Builder::new()
         .name("notas-dictation-start".into())
         .spawn(move || {
             let cb: Callback = Box::new(move |ev| bus::send(AppEvent::Voice(id, ev)));
-            if let Err(e) = start(Owner::App(id), LiveOptions { device, keep_audio }, cb) {
+            let opts = LiveOptions {
+                device,
+                keep_audio,
+                backup,
+            };
+            if let Err(e) = start(Owner::App(id), opts, cb) {
                 if e != "cancelled" {
                     bus::send(AppEvent::VoiceStartFailed(id, e));
                 }
@@ -140,6 +148,7 @@ pub fn start_mic_test(device: Option<String>) {
                 LiveOptions {
                     device,
                     keep_audio: false,
+                    backup: None,
                 },
                 cb,
             ) {
@@ -154,6 +163,54 @@ pub fn stop_mic_test() {
         .name("notas-mic-test-stop".into())
         .spawn(|| {
             let _ = stop(Owner::MicTest);
+        });
+}
+
+// ---------------------------------------------------------------------------------------
+// Model memory
+
+/// The recognizer is freed after this long without dictation.
+const IDLE_UNLOAD: Duration = Duration::from_secs(5 * 60);
+static KEEP_LOADED: AtomicBool = AtomicBool::new(false);
+
+/// "Mantener el modelo en memoria": loads it now (in the background) or lets it go when idle.
+pub fn set_keep_loaded(on: bool) {
+    if KEEP_LOADED.swap(on, Ordering::SeqCst) == on || !on {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("notas-model-load".into())
+        .spawn(|| {
+            // Not in the way of the first window.
+            std::thread::sleep(Duration::from_secs(4));
+            if !KEEP_LOADED.load(Ordering::SeqCst) || !models_ready() {
+                return;
+            }
+            crate::system::lower_thread_priority();
+            let t = Instant::now();
+            match notas_voice::preload(&notas_voice::models_dir()) {
+                Ok(()) => log::info!("voice model preloaded in {:?}", t.elapsed()),
+                Err(e) => log::warn!("voice preload: {e:#}"),
+            }
+        });
+}
+
+/// Frees the recognizer when it has been idle (checked once a minute).
+pub fn start_idle_unload() {
+    let idle = std::env::var("NOTAS_MODEL_IDLE_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .map_or(IDLE_UNLOAD, Duration::from_secs);
+    let _ = std::thread::Builder::new()
+        .name("notas-model-idle".into())
+        .spawn(move || loop {
+            std::thread::sleep(idle.min(Duration::from_secs(60)));
+            if !KEEP_LOADED.load(Ordering::SeqCst)
+                && owner().is_none()
+                && notas_voice::unload_idle(idle)
+            {
+                log::info!("voice model freed after being idle");
+            }
         });
 }
 

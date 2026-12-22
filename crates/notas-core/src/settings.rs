@@ -125,6 +125,8 @@ pub struct VoiceSettings {
     pub auto_punctuation: bool,
     /// Keep the dictation audio as a `.wav` attachment (voice note).
     pub keep_audio: bool,
+    /// Keep the speech model in memory all the time (~700 MB) instead of freeing it when idle.
+    pub keep_loaded: bool,
     /// Local voice bridge for the Obsidian plugin (`127.0.0.1`, token-protected).
     pub bridge_enabled: bool,
     /// Unknown keys, preserved.
@@ -139,6 +141,7 @@ impl Default for VoiceSettings {
             device: None,
             auto_punctuation: true,
             keep_audio: false,
+            keep_loaded: false,
             bridge_enabled: true,
             extra: Extra::new(),
         }
@@ -309,6 +312,7 @@ lenient_struct!(VoiceSettings {
     device,
     auto_punctuation,
     keep_audio,
+    keep_loaded,
     bridge_enabled,
 });
 lenient_struct!(AiSettings { provider, model });

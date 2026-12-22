@@ -51,6 +51,8 @@ pub enum Cmd {
     Dictate,
     VoiceNote,
     Draw,
+    Review,
+    AddToGlossary,
     InsertTable,
     ToggleTask,
     Ai,
@@ -238,6 +240,13 @@ fn commands(state: AppState) -> Vec<(Cmd, String, &'static str, Option<&'static 
             Some("Ctrl+Shift+R"),
         ),
         (Cmd::Draw, t("cmd_draw"), "draw", Some("Ctrl+Shift+D")),
+        (Cmd::Review, t("cmd_review"), "cards", None),
+        (
+            Cmd::AddToGlossary,
+            t("cmd_glossary"),
+            "book",
+            Some("Ctrl+Shift+G"),
+        ),
         (Cmd::InsertTable, t("sc_table"), "table", Some("Ctrl+Alt+T")),
         (Cmd::ToggleTask, t("sc_task"), "check", Some("Ctrl+L")),
         (Cmd::Ai, t("sc_ai"), "spark", Some("Ctrl+J")),
@@ -697,6 +706,8 @@ pub fn run(state: AppState, cmd: Cmd) {
         Cmd::Dictate => actions::toggle_dictation(state),
         Cmd::VoiceNote => actions::toggle_voice_note(state),
         Cmd::Draw => actions::new_drawing(state),
+        Cmd::Review => crate::review::open(state),
+        Cmd::AddToGlossary => crate::review::add_word(state),
         Cmd::InsertTable => {
             state.editor().send(EdCmd::InsertTable);
         }

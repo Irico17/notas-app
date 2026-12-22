@@ -13,7 +13,10 @@ let resolveMedia = () => null;
 export function setMediaResolver(fn) { resolveMedia = fn; }
 const MISSING = { es: "Imagen no encontrada: ", en: "Image not found: " };
 let missingLabel = MISSING.es;
-const AUDIO_LABELS = { es: { play: "Reproducir", pause: "Pausar" }, en: { play: "Play", pause: "Pause" } };
+const AUDIO_LABELS = {
+  es: { play: "Reproducir", pause: "Pausar", speed: "Velocidad de reproducción", position: "Posición del audio", dec: "," },
+  en: { play: "Play", pause: "Pause", speed: "Playback speed", position: "Audio position", dec: "." },
+};
 let audioLabels = AUDIO_LABELS.es;
 const labels = () => audioLabels;
 export function setPreviewLang(lang) {
@@ -132,7 +135,14 @@ const peaksCache = new Map(); // url -> Promise<number[]>
 function peaksOf(url) {
   if (!peaksCache.has(url)) {
     peaksCache.set(url, (async () => {
+      const level = (v) => Math.max(0.08, Math.sqrt(v));
+      // The desktop app computes the waveform of a .wav itself, however long it is.
+      if (url.startsWith("/attachment/")) {
+        const r = await fetch(url + "?peaks=" + BARS);
+        if (r.ok) return (await r.json()).map(level);
+      }
       const buf = await (await fetch(url)).arrayBuffer();
+      if (buf.byteLength > 24e6) return null; // decoding it would take gigabytes
       const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
       const audio = await new AC(1, 2, 44100).decodeAudioData(buf);
       const data = audio.getChannelData(0);
@@ -144,7 +154,7 @@ function peaksOf(url) {
         out.push(peak);
       }
       const max = Math.max(0.01, ...out);
-      return out.map((v) => Math.max(0.08, Math.sqrt(v / max)));
+      return out.map((v) => level(v / max));
     })().catch(() => null));
   }
   return peaksCache.get(url);
@@ -156,6 +166,10 @@ const fmtTime = (t) => {
 };
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
 const PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>';
+// Playback speed, shared by every card and remembered.
+const RATES = [1, 1.25, 1.5, 2];
+let rate = 1;
+try { const r = +localStorage.getItem("notas-audio-rate"); if (RATES.includes(r)) rate = r; } catch { /* no storage */ }
 let playing = null; // the audio element playing now (one at a time)
 class AudioWidget extends WidgetType {
   constructor(src) { super(); this.src = src; }
@@ -187,13 +201,38 @@ class AudioWidget extends WidgetType {
     time.textContent = "0:00";
     const audio = document.createElement("audio");
     audio.preload = "metadata";
-    wrap.append(btn, mid, time, audio);
+    const speed = document.createElement("button");
+    speed.type = "button";
+    speed.className = "cm-audio-rate";
+    wrap.append(btn, mid, time, speed, audio);
+    wave.tabIndex = 0;
+    wave.setAttribute("role", "slider");
+    wave.setAttribute("aria-label", labels().position);
+    wave.setAttribute("aria-valuemin", "0");
+    const showRate = () => {
+      audio.defaultPlaybackRate = audio.playbackRate = rate;
+      speed.textContent = String(rate).replace(".", labels().dec) + "×";
+      speed.title = labels().speed;
+      speed.setAttribute("aria-label", labels().speed + ": " + speed.textContent);
+      speed.classList.toggle("on", rate !== 1);
+    };
+    showRate();
+    speed.addEventListener("mousedown", (e) => e.preventDefault());
+    speed.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length];
+      try { localStorage.setItem("notas-audio-rate", rate); } catch { /* no storage */ }
+      showRate();
+    });
 
     const bars = [...wave.children];
     const paint = () => {
       const d = audio.duration, p = isFinite(d) && d > 0 ? audio.currentTime / d : 0;
       const n = Math.round(p * BARS);
       bars.forEach((b, k) => b.classList.toggle("on", k < n));
+      wave.setAttribute("aria-valuemax", String(Math.round(isFinite(d) ? d : 0)));
+      wave.setAttribute("aria-valuenow", String(Math.round(audio.currentTime)));
+      wave.setAttribute("aria-valuetext", `${fmtTime(audio.currentTime)} / ${fmtTime(d)}`);
       time.textContent = audio.paused && audio.currentTime === 0 ? fmtTime(d) : `${fmtTime(audio.currentTime)} / ${fmtTime(d)}`;
     };
     const setBtn = () => {
@@ -214,8 +253,16 @@ class AudioWidget extends WidgetType {
       if (audio.paused) {
         if (playing && playing !== audio) playing.pause();
         playing = audio;
+        showRate();
         audio.play().catch(() => {});
       } else audio.pause();
+    });
+    wave.addEventListener("keydown", (e) => {
+      const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
+      if (e.key === " " || e.key === "Enter") btn.click();
+      else if (step && isFinite(audio.duration)) { audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + step)); paint(); }
+      else return;
+      e.preventDefault(); e.stopPropagation();
     });
     const seek = (e) => {
       const r = wave.getBoundingClientRect();

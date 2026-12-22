@@ -206,6 +206,7 @@ fn serve(stream: TcpStream, tok: &str, stop: Arc<AtomicBool>) {
                             LiveOptions {
                                 device,
                                 keep_audio: false,
+                                backup: None,
                             },
                             cb,
                         ) {

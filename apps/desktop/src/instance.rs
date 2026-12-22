@@ -37,7 +37,7 @@ pub fn acquire() -> Option<Primary> {
             Some(Primary { _lock: Some(file) })
         }
         Err(_) => {
-            notify_running();
+            notify_running("show");
             None
         }
     }
@@ -71,17 +71,26 @@ fn listen() {
             for stream in listener.incoming().flatten() {
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                 let mut line = String::new();
-                if BufReader::new(&stream).read_line(&mut line).is_ok()
-                    && line.trim() == format!("{tok} show")
-                {
-                    log::info!("second instance asked to show the window");
-                    bus::send(AppEvent::SecondInstance);
+                if BufReader::new(&stream).read_line(&mut line).is_err() {
+                    continue;
+                }
+                match line.trim().strip_prefix(&format!("{tok} ")) {
+                    Some("show") => {
+                        log::info!("second instance asked to show the window");
+                        bus::send(AppEvent::SecondInstance);
+                    }
+                    Some("quit") => {
+                        log::info!("asked to quit from the command line");
+                        bus::send(AppEvent::Quit);
+                    }
+                    _ => {}
                 }
             }
         });
 }
 
-fn notify_running() {
+/// Sends `command` (`show` or `quit`) to the running instance, if any.
+pub fn notify_running(command: &str) {
     let Ok(text) = std::fs::read_to_string(config_dir().join("instance.json")) else {
         return;
     };
@@ -93,6 +102,6 @@ fn notify_running() {
     };
     let addr = SocketAddr::from(([127, 0, 0, 1], port as u16));
     if let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
-        let _ = writeln!(s, "{tok} show");
+        let _ = writeln!(s, "{tok} {command}");
     }
 }

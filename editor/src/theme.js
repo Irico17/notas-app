@@ -148,6 +148,12 @@ export const theme = EditorView.theme({
                         opacity: ".55", transition: "background-color .12s, opacity .12s" },
   ".cm-audio-wave i.on": { background: "var(--ed-accent)", opacity: "1" },
   ".cm-audio-time": { flex: "0 0 auto", fontSize: ".75em", color: "var(--ed-muted)", fontVariantNumeric: "tabular-nums" },
+  ".cm-audio-wave:focus-visible, .cm-audio-rate:focus-visible": { outline: "2px solid var(--ed-accent)", outlineOffset: "2px", borderRadius: "4px" },
+  ".cm-audio-rate": { flex: "0 0 auto", minWidth: "40px", height: "26px", padding: "0 6px", border: "1px solid var(--ed-border)",
+    borderRadius: "999px", background: "transparent", color: "var(--ed-muted)", font: "inherit", fontSize: ".72em", fontWeight: "600",
+    cursor: "pointer", fontVariantNumeric: "tabular-nums" },
+  ".cm-audio-rate:hover": { color: "var(--ed-text)" },
+  ".cm-audio-rate.on": { color: "var(--ed-accent-text)", background: "var(--ed-accent-soft)", borderColor: "transparent" },
   ".cm-audio audio": { display: "none" },
   ".cm-audio.cm-embed-missing": { opacity: ".7" },
 

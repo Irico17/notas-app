@@ -35,15 +35,11 @@ fn SyncInd(path: PathBuf) -> Element {
     };
     let label = tr(lang, key);
     rsx! {
-        span {
+        button {
             class: "sync-ind {class}",
             title: "{label}",
-            role: "img",
             "aria-label": "{label}",
-            onclick: move |e| {
-                e.stop_propagation();
-                sync::open_for_vault(state, path.clone());
-            },
+            onclick: move |_| sync::open_for_vault(state, path.clone()),
             Icon { name: icon, class: "icon-sm" }
         }
     }
@@ -85,6 +81,7 @@ pub fn Sidebar() -> Element {
         rsx! {
             button {
                 class: cls("side-item", &[(view == v, "is-active")]),
+                "aria-current": if view == v { "true" },
                 onclick: move |_| actions::set_view(state, v),
                 Icon { name: icon }
                 span { class: "side-label", {tr(lang, key)} }
@@ -102,16 +99,18 @@ pub fn Sidebar() -> Element {
                     let path = PathBuf::from(&v.path);
                     let p2 = path.clone();
                     rsx! {
+                        div { key: "{v.path}", class: "side-row",
                         button {
-                            key: "{v.path}",
                             class: cls("side-item", &[(active, "is-active")]),
+                            "aria-current": if active { "true" },
                             title: "{v.path}",
                             onclick: move |_| actions::open_vault(state, path.clone()),
                             oncontextmenu: move |e| { e.prevent_default(); sync::open_for_vault(state, p2.clone()); },
                             span { class: "vault-dot", Icon { name: "folder" } }
                             span { class: "side-label", "{v.name}" }
                             if active { span { class: "side-count", {count_label(counts.all)} } }
-                            SyncInd { path: PathBuf::from(&v.path) }
+                        }
+                        SyncInd { path: PathBuf::from(&v.path) }
                         }
                     }
                 }
@@ -120,14 +119,17 @@ pub fn Sidebar() -> Element {
                 {
                     let c2 = c.clone();
                     rsx! {
+                        div { class: "side-row",
                         button {
                             class: "side-item is-active",
+                            "aria-current": "true",
                             title: "{c.display()}",
                             oncontextmenu: move |e| { e.prevent_default(); sync::open_for_vault(state, c2.clone()); },
                             span { class: "vault-dot", Icon { name: "folder" } }
                             span { class: "side-label", {c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()} }
                             span { class: "side-count", {count_label(counts.all)} }
-                            SyncInd { path: c.clone() }
+                        }
+                        SyncInd { path: c.clone() }
                         }
                     }
                 }
@@ -137,28 +139,32 @@ pub fn Sidebar() -> Element {
                     let (p1, p2) = (p.clone(), p.clone());
                     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
                     rsx! {
+                        div { key: "{p.display()}", class: "side-row",
                         button {
-                            key: "{p.display()}",
                             class: "side-item",
                             title: "{p.display()}",
                             onclick: move |_| actions::open_vault(state, p1.clone()),
                             oncontextmenu: move |e| { e.prevent_default(); sync::open_for_vault(state, p2.clone()); },
                             span { class: "vault-dot", Icon { name: "folder" } }
                             span { class: "side-label", "{name}" }
-                            SyncInd { path: p.clone() }
+                        }
+                        SyncInd { path: p.clone() }
                         }
                     }
                 }
             }
+            div { class: "side-row",
             button {
                 class: cls("side-item", &[(own_active, "is-active")]),
+                "aria-current": if own_active { "true" },
                 title: "{own.display()}",
                 onclick: move |_| actions::open_vault(state, notas_core::default_notes_dir()),
                 oncontextmenu: move |e| { e.prevent_default(); sync::open_for_vault(state, notas_core::default_notes_dir()); },
                 span { class: "vault-dot", Icon { name: "notes" } }
                 span { class: "side-label", {tr(lang, "own_folder")} }
                 if own_active { span { class: "side-count", {count_label(counts.all)} } }
-                SyncInd { path: own.clone() }
+            }
+            SyncInd { path: own.clone() }
             }
             button {
                 class: "side-item side-item-muted",
@@ -177,6 +183,17 @@ pub fn Sidebar() -> Element {
             {view_item(View::Inbox, "inbox", "view_inbox", counts.inbox)}
             {view_item(View::Daily, "cal", "view_daily", counts.daily)}
             {view_item(View::Pinned, "pin", "view_pinned", counts.pinned)}
+            button {
+                class: "side-item",
+                title: tr(lang, "review_hint"),
+                onclick: move |_| {
+                    let mut o = state.side_open;
+                    o.set(false);
+                    crate::review::open(state);
+                },
+                Icon { name: "cards" }
+                span { class: "side-label", {tr(lang, "review")} }
+            }
             div { class: "side-spacer" }
             button {
                 class: "side-item",

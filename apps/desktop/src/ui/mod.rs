@@ -6,6 +6,7 @@ pub mod editor_pane;
 pub mod history_sheet;
 pub mod list;
 pub mod palette;
+pub mod review_sheet;
 pub mod settings;
 pub mod sidebar;
 pub mod sync_sheet;

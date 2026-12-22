@@ -15,6 +15,7 @@ mod logging;
 mod obsidian;
 mod palette;
 mod prefs;
+mod review;
 mod shell;
 mod state;
 mod sync;
@@ -98,6 +99,11 @@ fn first_frame_bg(theme: Theme, dark: bool) -> (u8, u8, u8, u8) {
 }
 
 fn main() {
+    // `notas --quit`: closes the running app saving everything (used by the install script).
+    if std::env::args().any(|a| a == "--quit") {
+        instance::notify_running("quit");
+        return;
+    }
     T0.get_or_init(std::time::Instant::now);
     logging::init(prefs::config_dir().join("notas.log"));
     log::info!("Notas {} starting", env!("CARGO_PKG_VERSION"));
@@ -114,8 +120,8 @@ fn main() {
     let hidden = std::env::args().any(|a| a == "--hidden");
 
     // Background work that must not delay the first window: the autostart entry (the exe may
-    // have moved) and warming up the speech model so the first dictation starts fast. The
-    // model (~670 MB) is loaded a few seconds later, at low priority, once the UI is up.
+    // have moved). The speech model (~700 MB in memory) is loaded by the first dictation and
+    // freed when idle, unless the user asked to keep it loaded.
     let autostart = settings.start_with_system;
     let _ = std::thread::Builder::new()
         .name("notas-warmup".into())
@@ -134,16 +140,9 @@ fn main() {
                 status.present_bytes,
                 status.total_bytes
             );
-            if status.ready {
-                std::thread::sleep(std::time::Duration::from_secs(4));
-                system::lower_thread_priority();
-                let t = std::time::Instant::now();
-                match notas_voice::preload(&dir) {
-                    Ok(()) => log::info!("voice model preloaded in {:?}", t.elapsed()),
-                    Err(e) => log::warn!("voice preload: {e:#}"),
-                }
-            }
         });
+    voice::set_keep_loaded(settings.voice.keep_loaded);
+    voice::start_idle_unload();
 
     let dark = match settings.appearance {
         Appearance::Light => false,

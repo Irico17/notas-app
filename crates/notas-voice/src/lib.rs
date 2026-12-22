@@ -28,9 +28,9 @@ pub use anyhow::{Error, Result};
 pub use audio::input_devices;
 pub use download::{download_models, ensure_runtime, model_files, ModelFile, ORT_VERSION};
 pub use live::{LiveOptions, LiveSession};
-pub use parakeet::{preload, transcribe_samples, transcribe_wav};
+pub use parakeet::{preload, transcribe_samples, transcribe_wav, unload_idle};
 pub use runtime::{runtime_lib_name, runtime_path};
-pub use wav::{decode_wav_16k_mono, encode_wav_16k_mono};
+pub use wav::{decode_wav_16k_mono, encode_wav_16k_mono, recover_pcm, wav_peaks};
 
 /// Sample rate used by every model in this crate.
 pub const SAMPLE_RATE: u32 = 16_000;

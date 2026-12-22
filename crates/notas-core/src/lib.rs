@@ -11,6 +11,7 @@
 #![warn(missing_docs)]
 
 pub mod attach;
+pub mod cards;
 pub mod compose;
 pub mod diff;
 pub mod fuzzy;
@@ -32,6 +33,9 @@ pub mod obsidian;
 pub use attach::{
     embed_link, encode_link_path, join_within, link_style_from_obsidian, pasted_image_name,
     percent_decode, resolve_link, LinkFormat, LinkStyle,
+};
+pub use cards::{
+    add_to_glossary, find_glossary, glossary_name, new_glossary, Card, Progress as CardProgress,
 };
 pub use compose::{
     append_block, append_separator, apply_append, auto_note_name, normalize_tags, plan_capture,
@@ -65,7 +69,7 @@ pub use vault::{daily_template_from_obsidian, layout_from_obsidian, parse_obsidi
 
 #[cfg(feature = "fs")]
 pub use fs::{
-    atomic_write, config_dir, default_notes_dir, detect_vaults, Error, Result, Vault,
+    atomic_write, config_dir, default_notes_dir, detect_vaults, Error, Overview, Result, Vault,
     MAX_ATTACHMENT_BYTES,
 };
 #[cfg(feature = "fs")]

@@ -30,7 +30,7 @@
 /* list */
 .search { position: relative; }
 .search-input::-webkit-search-cancel-button { display: none; }
-.search-clear { display: inline-flex; color: var(--fg-faint); border-radius: var(--radius-sm); }
+.search-clear { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -4px -5px -4px 0; color: var(--fg-faint); border-radius: var(--radius-sm); }
 .search-clear:hover { color: var(--fg); }
 .list-item-title .ind { color: var(--fg-faint); width: 13px; height: 13px; }
 .ind-tasks { margin-left: auto; flex: none; font: 11px/1.4 var(--font-ui); color: var(--fg-faint); font-variant-numeric: tabular-nums; }
@@ -45,10 +45,11 @@
 .page-title::placeholder { color: var(--fg-faint); opacity: 1; }
 :root[data-theme="bitacora"] .page-title, :root[data-theme="bitacora"] .tags { padding-left: calc(var(--margin-w) + 18px); }
 .tags { flex: none; align-items: center; min-height: 24px; }
-.tag-x { display: inline-flex; margin: 0 -4px 0 4px; color: inherit; opacity: .6; border-radius: var(--radius-pill); }
+.tag-x { position: relative; display: inline-flex; margin: 0 -4px 0 4px; color: inherit; opacity: .75; border-radius: var(--radius-pill); }
 .tag-x:hover { opacity: 1; }
+.tag-x::after { content: ""; position: absolute; inset: -6px; }
 .tag-x .icon { width: 12px; height: 12px; }
-.tag-input { border: 0; outline: 0; background: transparent; color: var(--fg-muted); font-size: 12px; min-width: 110px; flex: 1; padding: 1px 2px; user-select: text; }
+.tag-input { border: 0; outline: 0; background: transparent; color: var(--fg-muted); font-size: 12px; min-width: 110px; min-height: 24px; flex: 1; padding: 1px 2px; user-select: text; }
 .tag-input::placeholder { color: var(--fg-faint); }
 #editor-host { min-width: 0; }
 
@@ -57,6 +58,13 @@
 .btn-sm { padding: 5px 11px; font-size: 12.5px; }
 .btn-sm .icon { width: 14px; height: 14px; }
 .tool span { white-space: nowrap; }
+.saved { white-space: nowrap; }
+/* The bar never overflows: first the icons everyone knows lose their label, then all of them
+   (the sidebar and the list take 500px; 300px with the sidebar hidden). */
+@media (max-width: 1240px) { .app:not(.is-side-collapsed) :is(.tool.is-compact span, .saved-hint) { display: none; } }
+@media (max-width: 1040px) { .tool.is-compact span, .saved-hint { display: none; } }
+@media (max-width: 1010px) { .app:not(.is-side-collapsed) .tool span { display: none; } }
+@media (max-width: 810px) { .tool span { display: none; } }
 
 /* AI result panel */
 .ai-panel { position: absolute; left: 18px; right: 18px; bottom: 62px; z-index: 22; max-height: min(52%, 420px); display: flex; flex-direction: column; padding: 6px; }
@@ -82,6 +90,9 @@
 .field-card .model-card { width: 100%; box-shadow: none; }
 
 /* settings */
+/* Off: an outline that can be told from the panel (3:1) in every theme. */
+.switch:not(:checked) { background: transparent; box-shadow: inset 0 0 0 1.5px var(--fg-muted); }
+.switch:not(:checked)::after { background: var(--fg-muted); box-shadow: none; }
 .field-hint.is-error { color: var(--danger); }
 .field-note { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 4px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--bg-hover); font-size: 12.5px; color: var(--fg-muted); }
 .field-note .icon { margin-top: 1px; }
@@ -110,10 +121,12 @@
 @media (prefers-reduced-motion: reduce) { .skel-bar { animation: none; } }
 
 /* toasts */
+/* Above the dictation pill, so that its Stop button stays reachable. */
+:root:has(.dictation-pill) .toast-stack { bottom: 120px; }
 .toast.is-sticky { max-width: min(520px, calc(100vw - 36px)); }
 .toast-action + .toast-action { margin-left: 2px; }
 .toast-text { flex: 1; min-width: 0; }
-.toast-close { display: inline-flex; color: var(--fg-faint); margin-left: 2px; border-radius: var(--radius-sm); }
+.toast-close { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; color: var(--fg-faint); margin: -3px -6px -3px 2px; border-radius: var(--radius-sm); }
 .toast-close:hover { color: var(--fg); }
 
 /* Keep the settings sheet the same size on every tab. */
@@ -125,16 +138,19 @@
 :root:has(.toast.is-sticky) .cm-content { padding-bottom: 140px; }
 
 /* GitHub sync: sidebar indicator */
-.sync-ind { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: var(--radius-sm); color: var(--side-fg-muted); cursor: pointer; flex: none; }
-.side-count + .sync-ind { margin-left: 4px; }
-.side-item .sync-ind .icon { color: inherit; }
+.side-row { position: relative; }
+.side-row .side-item { padding-right: 38px; }
+.side-row:has(.is-off) .side-item { padding-right: 10px; }
+.side-row:has(.is-off):is(:hover, :has(.is-off:focus-visible)) .side-item { padding-right: 38px; }
+.side-row:has(.is-off):is(:hover, :has(.is-off:focus-visible)) .side-count { display: none; }
+.sync-ind { position: absolute; right: 8px; top: 50%; margin-top: -12px; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-sm); color: var(--side-fg-muted); cursor: pointer; flex: none; }
 .sync-ind:hover { background: var(--side-hover); color: var(--side-fg); }
 .sync-ind.is-off { opacity: 0; transition: opacity var(--dur) var(--ease); }
-.side-item:hover .sync-ind.is-off, .sync-ind.is-off:focus-visible { opacity: .75; }
+.side-row:hover .sync-ind.is-off, .sync-ind.is-off:focus-visible { opacity: .75; }
 .sync-ind.is-ok { color: var(--success); }
-.side-item.is-active .sync-ind.is-ok { color: inherit; }
+.side-item.is-active + .sync-ind, .side-item.is-active + .sync-ind.is-ok { color: var(--side-selected-fg); }
 .sync-ind.is-pending { color: var(--accent-fg); }
-.side-item .sync-ind.is-error .icon, .sync-ind.is-error { color: var(--danger); }
+.sync-ind.is-error, .side-item.is-active + .sync-ind.is-error { color: var(--danger); }
 .sync-ind.is-busy .icon { animation: spin 1.1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .sync-ind.is-busy .icon { animation: none; } }
 
@@ -240,4 +256,28 @@
 @media (max-width: 640px) {
   .history-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 180px minmax(0, 1fr); }
   .history-list { border-right: 0; border-bottom: 1px solid var(--border); }
+}
+
+/* ---------- review ("Repaso") ---------- */
+.sheet.review-sheet { width: min(520px, 94vw); height: min(420px, 90vh); }
+.review-count { margin-right: 10px; font-size: 12.5px; color: var(--fg-muted); }
+.review-progress { flex: none; height: 3px; border-radius: 0; }
+.review-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: 24px 32px; text-align: center; user-select: text; }
+.review-front { font: var(--title-weight) 22px/1.3 var(--font-title); color: var(--fg); text-wrap: balance; overflow-wrap: anywhere; }
+.review-back { max-width: 46ch; font-size: 15px; line-height: 1.55; color: var(--fg); overflow-wrap: anywhere; animation: rise 180ms var(--ease); }
+.review-sub { max-width: 44ch; font-size: 13.5px; line-height: 1.5; color: var(--fg-muted); text-wrap: pretty; }
+.review-example { padding: 7px 11px; border-radius: var(--radius-md); background: var(--bg-hover); font: 12.5px/1.5 var(--font-mono); color: var(--fg); }
+.review-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 14px 20px 18px; border-top: 1px solid var(--border); }
+.review-actions .btn { min-height: 34px; }
+.review-actions .btn .kbd { margin-left: 2px; color: inherit; border-color: currentColor; opacity: .75; }
+
+/* ---------- Windows contrast themes ---------- */
+@media (forced-colors: active) {
+  .side-item.is-active, .list-item.is-active, .pop-item.is-active, .sheet-nav-item.is-active, .seg-btn.is-active,
+  .theme-card.is-active, .repo-item.is-active, .use-card.is-active, .history-item.is-active { outline: 2px solid Highlight; outline-offset: -2px; }
+  .switch { border: 1px solid ButtonText; }
+  .switch::after { background: ButtonText; }
+  .switch:checked { background: Highlight; }
+  .progress-bar, .meter-fill { background: Highlight; }
+  .progress, .meter, .segmented { border: 1px solid ButtonText; }
 }

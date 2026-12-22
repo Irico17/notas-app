@@ -75,6 +75,7 @@ pub fn SyncSheetView() -> Element {
             div {
                 class: "sheet sync-sheet",
                 role: "dialog",
+                "aria-modal": "true",
                 "aria-label": tr(lang, "sync_title"),
                 onclick: move |e| e.stop_propagation(),
                 div { class: "sheet-head",

@@ -194,6 +194,7 @@ pub fn EditorPane() -> Element {
                     Icon { name: "mic" }
                     span {
                         match dictation {
+                            _ if voice_note => tr(lang, "dictate").to_string(),
                             Dictation::Recording { .. } => trf(lang, "listening_t", &[&fmt_elapsed((state.elapsed)())]),
                             Dictation::Starting(_) => tr(lang, "mic_starting").to_string(),
                             Dictation::Stopping(_) => tr(lang, "mic_stopping").to_string(),
@@ -210,21 +211,21 @@ pub fn EditorPane() -> Element {
                     span { {tr(lang, "voice_note")} }
                 }
                 button {
-                    class: "tool",
+                    class: "tool is-compact",
                     title: tr(lang, "list_hint"),
                     onclick: move |_| state.editor().send(EdCmd::ToggleTask),
                     Icon { name: "check" }
                     span { {tr(lang, "list")} }
                 }
                 button {
-                    class: "tool",
+                    class: "tool is-compact",
                     title: tr(lang, "image_hint"),
                     onclick: move |_| actions::pick_image(state),
                     Icon { name: "photo" }
                     span { {tr(lang, "image")} }
                 }
                 button {
-                    class: "tool",
+                    class: "tool is-compact",
                     title: tr(lang, "drawing_hint"),
                     onclick: move |_| actions::new_drawing(state),
                     Icon { name: "draw" }
@@ -515,18 +516,18 @@ fn NoteMenu() -> Element {
     rsx! {
         div { class: "pop pop-down", role: "menu",
             div { class: "pop-title", "{path}" }
-            button { class: "pop-item", onclick: move |_| actions::toggle_pin(state, p1.clone()),
+            button { class: "pop-item", role: "menuitem", onclick: move |_| actions::toggle_pin(state, p1.clone()),
                 Icon { name: "pin" }
                 {tr(lang, if pinned { "unpin" } else { "pin" })}
             }
             if is_obsidian {
-                button { class: "pop-item", onclick: move |_| actions::open_in_obsidian(state, Some(p2.clone())),
+                button { class: "pop-item", role: "menuitem", onclick: move |_| actions::open_in_obsidian(state, Some(p2.clone())),
                     Icon { name: "share" }
                     {tr(lang, "open_in_obsidian")}
                 }
             }
             if let Some(url) = github {
-                button { class: "pop-item", title: "{url}", onclick: move |_| {
+                button { class: "pop-item", role: "menuitem", title: "{url}", onclick: move |_| {
                     actions::close_popover(state);
                     crate::system::open_url(&url);
                 },
@@ -534,30 +535,30 @@ fn NoteMenu() -> Element {
                     {tr(lang, "view_on_github")}
                 }
             }
-            button { class: "pop-item", onclick: move |_| crate::history::open(state),
+            button { class: "pop-item", role: "menuitem", onclick: move |_| crate::history::open(state),
                 Icon { name: "history" }
                 {tr(lang, "history_title")}
             }
-            button { class: "pop-item", onclick: move |_| actions::reveal_note(state, p3.clone()),
+            button { class: "pop-item", role: "menuitem", onclick: move |_| actions::reveal_note(state, p3.clone()),
                 Icon { name: "reveal" }
                 {tr(lang, "reveal")}
             }
-            button { class: "pop-item", onclick: move |_| actions::new_note(state, true),
+            button { class: "pop-item", role: "menuitem", onclick: move |_| actions::new_note(state, true),
                 Icon { name: "edit" }
                 {tr(lang, "new_note")}
                 span { class: "kbd", {crate::ui::mod_key("N")} }
             }
-            button { class: "pop-item", onclick: move |_| crate::palette::open(state, crate::palette::Mode::Templates(crate::palette::TemplateUse::NewNote)),
+            button { class: "pop-item", role: "menuitem", onclick: move |_| crate::palette::open(state, crate::palette::Mode::Templates(crate::palette::TemplateUse::NewNote)),
                 Icon { name: "template" }
                 {tr(lang, "cmd_new_from_template")}
                 span { class: "kbd", {crate::ui::display_keys("Ctrl+Shift+N")} }
             }
-            button { class: "pop-item", onclick: move |_| crate::palette::open(state, crate::palette::Mode::Templates(crate::palette::TemplateUse::Insert)),
+            button { class: "pop-item", role: "menuitem", onclick: move |_| crate::palette::open(state, crate::palette::Mode::Templates(crate::palette::TemplateUse::Insert)),
                 Icon { name: "template" }
                 {tr(lang, "cmd_insert_template")}
             }
             div { class: "pop-sep" }
-            button { class: "pop-item is-danger", onclick: move |_| actions::trash_note(state, p4.clone()),
+            button { class: "pop-item is-danger", role: "menuitem", onclick: move |_| actions::trash_note(state, p4.clone()),
                 Icon { name: "trash" }
                 {tr(lang, "delete_note")}
             }
@@ -627,13 +628,13 @@ fn AiMenu(prompt: Option<AiPrompt>) -> Element {
             {item(Action::Summarize, "ai_summarize")}
             {item(Action::Tasks, "ai_tasks")}
             {item(Action::Format, "ai_format")}
-            button { class: "pop-item", onclick: move |_| { let mut p = state.popover; p.set(Popover::Ai(Some(AiPrompt::Translate))); },
+            button { class: "pop-item", role: "menuitem", onclick: move |_| { let mut p = state.popover; p.set(Popover::Ai(Some(AiPrompt::Translate))); },
                 {tr(lang, "ai_translate_menu")}
             }
             {item(Action::Continue, "ai_continue")}
             {item(Action::TitleTags, "ai_title_tags")}
             div { class: "pop-sep" }
-            button { class: "pop-item", onclick: move |_| { let mut p = state.popover; p.set(Popover::Ai(Some(AiPrompt::Ask))); },
+            button { class: "pop-item", role: "menuitem", onclick: move |_| { let mut p = state.popover; p.set(Popover::Ai(Some(AiPrompt::Ask))); },
                 Icon { name: "spark" }
                 {tr(lang, "ai_ask_menu")}
             }
@@ -732,9 +733,9 @@ fn DictationPill() -> Element {
     let keep = state.settings.read().voice.keep_audio && !note;
     let mic_icon: &'static str = if note { "voice-note" } else { "mic" };
     rsx! {
-        div { class: "dictation-pill", role: "status",
+        div { class: "dictation-pill",
             span { class: "dictation-mic", Icon { name: mic_icon } }
-            span { class: "dictation-label", "{label}" }
+            span { class: "dictation-label", role: "status", "{label}" }
             span { class: "dictation-time", {fmt_elapsed((state.elapsed)())} }
             if keep { span { class: "chip", {tr(lang, "recording_audio")} } }
             span { class: "meter", span { class: "meter-fill", style: "--level:{level:.2}" } }

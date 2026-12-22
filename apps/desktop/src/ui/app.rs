@@ -22,6 +22,7 @@ use crate::ui::editor_pane::EditorPane;
 use crate::ui::history_sheet::HistorySheetView;
 use crate::ui::list::{ItemMenu, NoteList};
 use crate::ui::palette::PaletteView;
+use crate::ui::review_sheet::ReviewSheet;
 use crate::ui::settings::SettingsSheet;
 use crate::ui::sidebar::Sidebar;
 use crate::ui::sync_sheet::SyncSheetView;
@@ -73,6 +74,69 @@ fn mime(path: &Path) -> &'static str {
         Some("pdf") => "application/pdf",
         _ => "application/octet-stream",
     }
+}
+
+/// `bytes=a-b` / `bytes=a-` of a file of `len` bytes → (start, end) inclusive, at most
+/// `max` bytes long.
+fn parse_range(h: &str, len: u64, max: u64) -> Option<(u64, u64)> {
+    let (a, b) = h.trim().strip_prefix("bytes=")?.split_once('-')?;
+    let start: u64 = a.trim().parse().ok()?;
+    if start >= len {
+        return None;
+    }
+    let end = b.trim().parse::<u64>().unwrap_or(len - 1).min(len - 1);
+    (end >= start).then(|| (start, end.min(start + max - 1)))
+}
+
+/// A vault file for the editor. Audio and video are served in ranges, so a long recording is
+/// neither read whole nor limited in size; `bars` asks for the waveform of a WAV as JSON.
+fn attachment_response(
+    path: &Path,
+    range: Option<&str>,
+    bars: Option<usize>,
+) -> dioxus::desktop::wry::http::Result<Response<Vec<u8>>> {
+    use std::io::{Read, Seek, SeekFrom};
+    const CHUNK: u64 = 2 * 1024 * 1024;
+    let missing = || Response::builder().status(404).body(Vec::new());
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return missing();
+    };
+    if let Some(n) = bars.filter(|n| (1..=512).contains(n)) {
+        return match notas_voice::wav_peaks(std::io::BufReader::new(file), n) {
+            Some(p) => Response::builder()
+                .header("Content-Type", "application/json")
+                .body(serde_json::json!(p).to_string().into_bytes()),
+            None => missing(),
+        };
+    }
+    let len = file.metadata().map_or(0, |m| m.len());
+    let kind = mime(path);
+    let media = kind.starts_with("audio/") || kind.starts_with("video/");
+    if let Some((from, to)) = range
+        .filter(|_| media)
+        .and_then(|h| parse_range(h, len, CHUNK))
+    {
+        let mut buf = vec![0; (to - from + 1) as usize];
+        if file.seek(SeekFrom::Start(from)).is_err() || file.read_exact(&mut buf).is_err() {
+            return missing();
+        }
+        return Response::builder()
+            .status(206)
+            .header("Content-Type", kind)
+            .header("Accept-Ranges", "bytes")
+            .header("Content-Range", format!("bytes {from}-{to}/{len}"))
+            .header("Cache-Control", "no-cache")
+            .body(buf);
+    }
+    let mut buf = Vec::new();
+    if len > notas_core::MAX_ATTACHMENT_BYTES || file.read_to_end(&mut buf).is_err() {
+        return missing();
+    }
+    Response::builder()
+        .header("Content-Type", kind)
+        .header("Accept-Ranges", "bytes")
+        .header("Cache-Control", "no-cache")
+        .body(buf)
 }
 
 /// The vault to open at startup: the stored one if it still exists, else the open (or most
@@ -138,6 +202,7 @@ pub fn App() -> Element {
             toasts: Signal::new(Vec::new()),
             dictation: Signal::new(Dictation::Idle),
             voice_note: Signal::new(false),
+            board_open: Signal::new(false),
             level: Signal::new(0.0),
             elapsed: Signal::new(0),
             model: Signal::new(ModelUi::default()),
@@ -160,6 +225,9 @@ pub fn App() -> Element {
     // Startup: vault, global shortcut, voice bridge device.
     use_hook(move || {
         crate::startup_mark("first render");
+        if !dioxus::desktop::window().window.is_visible() {
+            system::webview_memory(true);
+        }
         let stored = state.settings.peek().vault.clone();
         spawn(async move {
             let found = tokio::task::spawn_blocking(move || {
@@ -172,6 +240,7 @@ pub fn App() -> Element {
                 let mut v = state.vaults;
                 v.set(vaults);
                 actions::open_vault(state, root);
+                actions::recover_recordings(state);
             }
         });
         let hk = system::effective_hotkey(&state.settings.peek().hotkey);
@@ -228,6 +297,8 @@ pub fn App() -> Element {
         }
     });
 
+    use_effect(move || crate::voice::set_keep_loaded(state.settings.read().voice.keep_loaded));
+
     // Voice bridge on/off.
     use_effect(move || crate::ws_bridge::set_enabled(state.settings.read().voice.bridge_enabled));
 
@@ -238,20 +309,6 @@ pub fn App() -> Element {
         };
         while let Some(ev) = rx.recv().await {
             actions::handle_event(state, ev);
-        }
-    });
-
-    // Dictation timer.
-    use_future(move || async move {
-        loop {
-            tokio::time::sleep(Duration::from_millis(250)).await;
-            if let Dictation::Recording { since, .. } = &*state.dictation.peek() {
-                let s = since.elapsed().as_secs();
-                if *state.elapsed.peek() != s {
-                    let mut e = state.elapsed;
-                    e.set(s);
-                }
-            }
         }
     });
 
@@ -318,16 +375,20 @@ pub fn App() -> Element {
             .as_ref()
             .map(|v| actions::editing_note_rel(state, v))
             .unwrap_or_default();
+        let range = req
+            .headers()
+            .get("range")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let bars = req
+            .uri()
+            .query()
+            .and_then(|q| q.strip_prefix("peaks="))
+            .and_then(|n| n.parse::<usize>().ok());
         std::thread::spawn(move || {
-            let found = vault.and_then(|v| v.embed_path(&note, &name)).filter(|p| {
-                std::fs::metadata(p).is_ok_and(|m| m.len() <= notas_core::MAX_ATTACHMENT_BYTES)
-            });
-            let resp = match found.and_then(|p| std::fs::read(&p).ok().map(|b| (p, b))) {
-                Some((p, bytes)) => Response::builder()
-                    .status(200)
-                    .header("Content-Type", mime(&p))
-                    .header("Cache-Control", "no-cache")
-                    .body(bytes),
+            let found = vault.and_then(|v| v.embed_path(&note, &name));
+            let resp = match found {
+                Some(p) => attachment_response(&p, range.as_deref(), bars),
                 None => Response::builder().status(404).body(Vec::new()),
             };
             match resp {
@@ -381,6 +442,7 @@ pub fn App() -> Element {
         }
         UpdateBanner {}
         HistorySheetView {}
+        ReviewSheet {}
         if let Some(p) = state.palette.read().clone() {
             PaletteView { key: "{p.id}", palette: p }
         }
@@ -390,4 +452,19 @@ pub fn App() -> Element {
 
 fn voice_downloading() -> bool {
     crate::voice::is_downloading()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranges() {
+        assert_eq!(parse_range("bytes=0-", 100, 40), Some((0, 39)));
+        assert_eq!(parse_range("bytes=90-", 100, 40), Some((90, 99)));
+        assert_eq!(parse_range("bytes=10-19", 100, 40), Some((10, 19)));
+        assert_eq!(parse_range("bytes=100-", 100, 40), None);
+        assert_eq!(parse_range("bytes=5-2", 100, 40), None);
+        assert_eq!(parse_range("items=0-1", 100, 40), None);
+    }
 }

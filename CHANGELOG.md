@@ -9,11 +9,29 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 - Tarjeta de audio al estilo Apple Notes para los `![[…wav/mp3/m4a…]]`: botón de reproducir, onda del audio (clic o arrastre para saltar) y tiempo, con los colores del tema.
 - Dibujos y diagramas (botón «Dibujo», Ctrl+Shift+D): pizarra con lápiz, rectángulo, elipse, línea, flecha y texto; seleccionar, mover, redimensionar, borrar, deshacer/rehacer, colores, grosor y relleno; rueda para moverse y Ctrl+rueda para zoom. Se guarda como `.svg` en los adjuntos (Obsidian lo muestra como imagen) con la escena dentro, y un clic lo reabre. En Notas los colores siguen al tema claro/oscuro y a cada diseño; fuera de Notas el SVG elige colores claros u oscuros solo.
 
+- Repaso (barra lateral o búsqueda rápida): convierte las líneas `Término::significado` y `Pregunta::Respuesta` de tus notas en tarjetas con repetición espaciada (1, 2, 4, 8… días). Todo con el teclado; no toca las notas, el progreso se guarda en `review.json`.
+- Glosario (Ctrl+Shift+G): la palabra bajo el cursor o la selección pasa a «Por aprender» de tu nota Glosario; si no existe, se crea.
+- Velocidad de reproducción (1×, 1,25×, 1,5×, 2×) en las tarjetas de audio, y manejo con el teclado (flechas: ±5 s).
+- Recuperación de grabaciones: si Notas se cierra de golpe mientras grabas, al volver a abrir el audio aparece en una nota «Nota de voz recuperada».
+- `notas --quit` cierra la app abierta guardando todo (lo usa `scripts/install-local.ps1`).
+- Ajustes › Voz › «Mantener el modelo en memoria» (desactivado por defecto).
+
 ### Cambiado
+- Memoria: el modelo de voz (~700 MB) se carga con el primer dictado y se libera tras 5 minutos sin usarlo; antes estaba siempre cargado. La grabación empieza al instante aunque el modelo se esté cargando. Con la ventana oculta, WebView2 también reduce su memoria.
+- Bóvedas grandes: la lista se obtiene en un solo recorrido, solo se releen las notas que cambiaron y las filas se añaden al bajar. Con 2000 notas la ventana ya no se congela.
+- Los audios se sirven por partes: las grabaciones de más de 35 minutos (64 MB) ya se pueden escuchar, y la onda no obliga a decodificar el archivo entero.
+- Accesibilidad (WCAG 2.2 AA): flechas, Inicio y Fin en la lista, la barra lateral y los menús; Tab no sale de los diálogos y al cerrarlos vuelve el foco; áreas de clic de 24 px o más; el indicador de sincronización es un botón; interruptores apagados y buscador con contraste suficiente; temas de contraste de Windows.
+- La barra inferior ya no se desborda en ventanas medianas.
 - Las notas nuevas se guardan solas mientras escribes: ~1 s después de empezar se crea el archivo y desde ahí se autoguarda como cualquier nota. Sin título, el nombre sigue a la primera línea mientras la escribes (sin tocar enlaces de otras notas); si le pones título, se queda con ese.
 - El atajo global abre siempre una nota vacía: lo que estabas escribiendo ya está guardado, y un borrador pendiente (otro destino, o uno antiguo) se guarda en su destino antes de abrirla.
 
 ### Corregido
+- Salir de Notas durante una nota de voz perdía el audio: ahora termina, guarda y luego sale.
+- Cambiar de nota mientras se grababa dejaba el audio y el texto en la otra nota.
+- Un resultado de la IA pedido en una nota podía aplicarse a otra.
+- El atajo global ya no abre una nota vacía encima de un dictado o de un dibujo a medias.
+- La vista previa de la lista se salía de su fila en vez de terminar en «…».
+- Un aviso podía tapar el botón «Detener» del dictado.
 - Cierre inesperado («AlreadyBorrowed») cuando llegaba texto al editor —sobre todo con el dictado en vivo— mientras el autoguardado escribía la nota.
 - Si el atajo global no se puede registrar, queda anotado en `notas.log` (antes solo salía un aviso en la ventana oculta).
 

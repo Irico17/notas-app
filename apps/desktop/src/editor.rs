@@ -60,6 +60,8 @@ pub enum EdCmd {
     Get(oneshot::Sender<String>),
     /// Selected text ("" when nothing is selected).
     Selection(oneshot::Sender<String>),
+    /// Selected text, or the word at the cursor.
+    Word(oneshot::Sender<String>),
 }
 
 #[derive(Deserialize)]
@@ -140,6 +142,12 @@ pub async fn run(mut rx: UnboundedReceiver<EdCmd>) {
                         pending.insert(id, tx);
                         json!({"op": "sel", "id": id})
                     }
+                    EdCmd::Word(tx) => {
+                        let id = next_id;
+                        next_id += 1;
+                        pending.insert(id, tx);
+                        json!({"op": "word", "id": id})
+                    }
                 };
                 if let Err(e) = eval.send(msg) {
                     log::error!("editor bridge send: {e:?}");
@@ -164,6 +172,10 @@ pub async fn run(mut rx: UnboundedReceiver<EdCmd>) {
                     "paste" => actions::on_paste(state, m.name, m.orig, m.data),
                     "link" => actions::on_link(state, &m.kind, &m.target),
                     "drawing" => actions::on_drawing(state, m.name, m.data),
+                    "board" => {
+                        let mut b = state.board_open;
+                        b.set(m.value == "open");
+                    }
                     "reply" => {
                         if let Some(tx) = pending.remove(&m.id) {
                             let _ = tx.send(m.text);
@@ -191,6 +203,16 @@ pub async fn get_text(state: AppState) -> String {
 pub async fn get_selection(state: AppState) -> String {
     let (tx, rx) = oneshot::channel();
     state.editor().send(EdCmd::Selection(tx));
+    match tokio::time::timeout(std::time::Duration::from_secs(2), rx).await {
+        Ok(Ok(t)) => t,
+        _ => String::new(),
+    }
+}
+
+/// Asks the editor for the selected text, or the word at the cursor.
+pub async fn get_word(state: AppState) -> String {
+    let (tx, rx) = oneshot::channel();
+    state.editor().send(EdCmd::Word(tx));
     match tokio::time::timeout(std::time::Duration::from_secs(2), rx).await {
         Ok(Ok(t)) => t,
         _ => String::new(),

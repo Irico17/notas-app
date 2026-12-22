@@ -38,6 +38,9 @@ pub struct LiveOptions {
     pub device: Option<String>,
     /// Keep the 16 kHz recording and return it as WAV from [`LiveSession::stop`].
     pub keep_audio: bool,
+    /// With `keep_audio`: also write the samples to this file while recording (raw 16-bit PCM),
+    /// so a crash or a power cut does not lose them. See [`crate::recover_pcm`].
+    pub backup: Option<PathBuf>,
 }
 
 type Emit = Arc<dyn Fn(VoiceEvent) + Send + Sync>;
@@ -136,18 +139,67 @@ fn audio_thread(
         }
     };
     let (tx, rx) = mpsc::channel::<AudioMsg>();
-    let cap = match audio::open(opts.device.as_deref(), tx) {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = ready.send(Err(e));
-            return None;
+    let (cap, rate) = if let Some(wav) = fake_mic() {
+        log::warn!("NOTAS_FAKE_MIC: recording from {}", wav.display());
+        play_wav(&wav, tx);
+        (None, SAMPLE_RATE)
+    } else {
+        match audio::open(opts.device.as_deref(), tx) {
+            Ok(c) => {
+                log::info!("live session on {:?} ({} Hz)", c.name, c.rate);
+                let rate = c.rate;
+                (Some(c), rate)
+            }
+            Err(e) => {
+                let _ = ready.send(Err(e));
+                return None;
+            }
         }
     };
     let _ = ready.send(Ok(()));
-    log::info!("live session on {:?} ({} Hz)", cap.name, cap.rate);
-    let rate = cap.rate;
     // The stream is dropped (device stopped) when the loop returns.
-    run_loop(&dir, rate, rx, opts.keep_audio, vad, emit, stop, Some(cap))
+    let backup = opts.backup.filter(|_| opts.keep_audio).and_then(|p| {
+        std::fs::File::create(&p)
+            .map_err(|e| log::warn!("recording backup {}: {e}", p.display()))
+            .ok()
+    });
+    run_loop(
+        &dir,
+        rate,
+        rx,
+        opts.keep_audio,
+        backup,
+        vad,
+        emit,
+        stop,
+        cap,
+    )
+}
+
+/// Debug builds only: `NOTAS_FAKE_MIC=file.wav` replaces the microphone, to test the app
+/// without recording anybody.
+fn fake_mic() -> Option<PathBuf> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var_os("NOTAS_FAKE_MIC").map(PathBuf::from)
+}
+
+/// Sends the file in real time, over and over with a pause, until the session ends.
+fn play_wav(path: &Path, tx: mpsc::Sender<AudioMsg>) {
+    let mut audio = std::fs::read(path)
+        .ok()
+        .and_then(|b| crate::wav::decode_wav_16k_mono(&b).ok())
+        .unwrap_or_default();
+    audio.extend(vec![0.0; SAMPLE_RATE as usize * 2]);
+    std::thread::spawn(move || loop {
+        for c in audio.chunks(320) {
+            if tx.send(AudioMsg::Samples(c.to_vec())).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
 }
 
 /// Everything after the device is open. `rx` carries mono audio at `rate`.
@@ -157,6 +209,7 @@ fn run_loop(
     rate: u32,
     rx: Receiver<AudioMsg>,
     keep_audio: bool,
+    mut backup: Option<std::fs::File>,
     mut vad: SileroVad,
     emit: Emit,
     stop: Arc<AtomicBool>,
@@ -184,6 +237,7 @@ fn run_loop(
     let mut vad_pos = 0usize;
     let mut level = (0f32, 0usize);
     let mut recording: Vec<i16> = Vec::new();
+    let mut backed_up = 0usize;
     let mut last_partial = Instant::now();
     let mut last_audio = Instant::now();
     let mut events = Vec::new();
@@ -207,6 +261,21 @@ fn run_loop(
                         )));
                         level = (0.0, 0);
                     }
+                }
+                // About once per second.
+                if recording.len() - backed_up >= SAMPLE_RATE as usize {
+                    if let Some(f) = backup.as_mut() {
+                        use std::io::Write;
+                        let bytes: Vec<u8> = recording[backed_up..]
+                            .iter()
+                            .flat_map(|s| s.to_le_bytes())
+                            .collect();
+                        if let Err(e) = f.write_all(&bytes) {
+                            log::warn!("recording backup: {e}");
+                            backup = None;
+                        }
+                    }
+                    backed_up = recording.len();
                 }
                 while buf16.len() - vad_pos >= FRAME {
                     let frame = &buf16[vad_pos..vad_pos + FRAME];
@@ -354,6 +423,7 @@ fn asr_thread(
             }
         }
     }
+    parakeet::touch();
 }
 
 /// Splits a long recording into ≤ 25 s speech chunks for offline transcription.
@@ -424,8 +494,9 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let dir2 = dir.clone();
-        let h =
-            std::thread::spawn(move || run_loop(&dir2, 48_000, rx, true, vad, emit, stop, None));
+        let h = std::thread::spawn(move || {
+            run_loop(&dir2, 48_000, rx, true, None, vad, emit, stop, None)
+        });
         let t0 = Instant::now();
         for c in x48.chunks(480) {
             tx.send(AudioMsg::Samples(c.to_vec())).unwrap();

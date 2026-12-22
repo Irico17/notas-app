@@ -34,7 +34,12 @@ if ($ReplaceCaptura) {
     Write-Host "Captura: stopped (its files were not deleted)"
 }
 
-# Close any running Notas so its files can be replaced.
+# Close any running Notas so its files can be replaced: first asking it to save and quit
+# (it also finishes a recording), then by force if it did not.
+if (Get-Process -Name 'notas' -ErrorAction SilentlyContinue) {
+    & $exe --quit
+    Get-Process -Name 'notas' -ErrorAction SilentlyContinue | Wait-Process -Timeout 12 -ErrorAction SilentlyContinue
+}
 Get-Process -Name 'notas' -ErrorAction SilentlyContinue | Stop-Process -Force
 # Wait until it is gone: Windows keeps the .exe locked for a moment after the kill.
 Get-Process -Name 'notas' -ErrorAction SilentlyContinue | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
@@ -68,5 +73,6 @@ $lnk.WorkingDirectory = $dest
 $lnk.Description = 'Notas: notas rapidas con dictado local'
 $lnk.Save()
 
-Start-Process (Join-Path $dest 'notas.exe')
+# Through Explorer, so that Notas does not close with the program this script runs in.
+Start-Process explorer.exe -ArgumentList ('"{0}"' -f (Join-Path $startMenu 'Notas.lnk'))
 Write-Host "Notas installed in $dest  (shortcut: $Hotkey)"

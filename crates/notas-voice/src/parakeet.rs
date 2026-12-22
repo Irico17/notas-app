@@ -293,8 +293,37 @@ impl Parakeet {
 /// Process-wide engine cache: loading takes a couple of seconds, so it is done once and shared.
 type Shared = Arc<Mutex<Parakeet>>;
 static ENGINE: Mutex<Option<(PathBuf, Shared)>> = Mutex::new(None);
+static LAST_USE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// Marks the recognizer as just used.
+pub(crate) fn touch() {
+    *LAST_USE.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+}
+
+/// Frees the recognizer (~700 MB) when nobody uses it and nobody has for `idle`. The next
+/// session loads it again while it already records, so no speech is lost. Returns whether it
+/// was freed.
+pub fn unload_idle(idle: std::time::Duration) -> bool {
+    let recent = LAST_USE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_some_and(|t| t.elapsed() < idle);
+    if recent {
+        return false;
+    }
+    // Busy loading: certainly in use.
+    let Ok(mut g) = ENGINE.try_lock() else {
+        return false;
+    };
+    if g.as_ref().is_some_and(|(_, e)| Arc::strong_count(e) == 1) {
+        *g = None;
+        return true;
+    }
+    false
+}
 
 pub(crate) fn engine(dir: &Path) -> Result<Shared> {
+    touch();
     let mut g = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((d, e)) = g.as_ref() {
         if d == dir {

@@ -16,6 +16,7 @@ const flush = () => { if (timer) { clearTimeout(timer); } sendChange(); };
 E.onChange(ID, () => { if (timer) clearTimeout(timer); timer = setTimeout(sendChange, 60); });
 E.onPaste(ID, (p) => dioxus.send({ ev: "paste", name: p.name, orig: p.orig || "", data: p.dataUrl }));
 E.onLink(ID, (l) => dioxus.send({ ev: "link", kind: l.kind, target: l.target }));
+E.onBoard(ID, (on) => dioxus.send({ ev: "board", value: on ? "open" : "closed" }));
 E.onDrawing(ID, (d) => dioxus.send({ ev: "drawing", name: d.name, data: d.svg }));
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
 dioxus.send({ ev: "ready" });
@@ -57,6 +58,7 @@ for (;;) {
       case "placeholder": E.setPlaceholder(ID, m.text); break;
       case "readonly": E.setReadOnly(ID, m.on); break;
       case "get": if (timer) { clearTimeout(timer); timer = null; } dioxus.send({ ev: "reply", id: m.id, text: E.get(ID) }); break;
+      case "word": dioxus.send({ ev: "reply", id: m.id, text: E.word(ID) }); break;
       case "sel": dioxus.send({ ev: "reply", id: m.id, text: E.selection(ID) }); break;
     }
   } catch (e) {
@@ -70,7 +72,7 @@ for (;;) {
 pub const SHELL: &str = r##"
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const COMBOS = new Set(["Mod+N", "Mod+Enter", "Mod+F", "Mod+J", "Mod+Shift+Space", "Mod+Shift+T",
-  "Escape", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Mod+,", "Mod+\\", "Mod+O", "Mod+P", "Mod+Shift+N", "Mod+Shift+R", "Mod+Shift+D"]);
+  "Escape", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Mod+,", "Mod+\\", "Mod+O", "Mod+P", "Mod+Shift+N", "Mod+Shift+R", "Mod+Shift+D", "Mod+Shift+G"]);
 window.addEventListener("keydown", (e) => {
   if (e.isComposing || e.repeat && e.key !== "Escape") return;
   const a = document.activeElement;
@@ -90,6 +92,62 @@ window.addEventListener("keydown", (e) => {
   e.stopPropagation();
   dioxus.send({ ev: "key", combo });
 }, true);
+// Keyboard use of menus, lists and dialogs (the ARIA authoring practices patterns): arrows move
+// inside a menu or the notes list, Tab stays inside a dialog, and closing it gives focus back.
+const usable = (el) => !el.disabled && el.offsetParent !== null;
+const TOP_SHEET = () => [...document.querySelectorAll('.sheet, [aria-modal="true"]')].pop();
+window.addEventListener("keydown", (e) => {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const a = document.activeElement;
+  const move = (items, i) => { e.preventDefault(); items[(i + items.length) % items.length].focus(); };
+  const dir = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  const menu = document.querySelector('.pop[role="menu"]');
+  if (menu && (dir || e.key === "Home" || e.key === "End")) {
+    const items = [...menu.querySelectorAll(".pop-item")].filter(usable);
+    if (!items.length || (a && a.matches("input") && menu.contains(a) && !dir)) return;
+    const i = items.indexOf(a);
+    if (e.key === "Home") return move(items, 0);
+    if (e.key === "End") return move(items, -1);
+    return move(items, i < 0 ? (dir > 0 ? 0 : -1) : i + dir);
+  }
+  if (e.key === "Tab") {
+    const sheet = TOP_SHEET();
+    if (!sheet) return;
+    const items = [...sheet.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')].filter(usable);
+    if (!items.length) return e.preventDefault();
+    const i = items.indexOf(a);
+    if (i < 0) return move(items, e.shiftKey ? -1 : 0);
+    if (e.shiftKey ? i === 0 : i === items.length - 1) move(items, e.shiftKey ? -1 : 0);
+    return;
+  }
+  const row = a && a.closest && a.closest(".list-item, .side-item");
+  const search = a && a.matches && a.matches(".search-input");
+  if (row && (dir || e.key === "Home" || e.key === "End")) {
+    const items = [...row.closest(".list, .side").querySelectorAll(".list-item, .side-item")].filter(usable);
+    const i = items.indexOf(row);
+    e.preventDefault();
+    if (e.key === "Home") items[0].focus();
+    else if (e.key === "End") items[items.length - 1].focus();
+    else if (i === 0 && dir < 0) { const s = document.querySelector(".list .search-input"); if (s && row.matches(".list-item")) s.focus(); }
+    else if (items[i + dir]) items[i + dir].focus();
+  } else if (search && dir > 0) {
+    const first = document.querySelector(".list-item");
+    if (first) { e.preventDefault(); first.focus(); }
+  }
+});
+let before = null, open = false;
+document.addEventListener("focusin", (e) => { if (!e.target.closest(".sheet-backdrop, .pop, .palette-backdrop")) before = e.target; });
+new MutationObserver(() => {
+  const sheet = document.querySelector(".sheet");
+  if (sheet && !open) {
+    open = true;
+    // A sheet that focuses its own control does it on mount; else the sheet itself takes it.
+    setTimeout(() => { if (sheet.isConnected && !sheet.contains(document.activeElement)) { sheet.tabIndex = -1; sheet.focus({ preventScroll: true }); } }, 60);
+  } else if (!sheet && open) {
+    open = false;
+    if (document.activeElement === document.body && before && before.isConnected) before.focus({ preventScroll: true });
+  }
+}).observe(document.getElementById("main") || document.body, { childList: true, subtree: true });
 document.addEventListener("contextmenu", (e) => {
   if (!e.target.closest || !e.target.closest("input, textarea, .cm-content")) e.preventDefault();
 });
@@ -103,6 +161,7 @@ for (;;) {
       r.dataset.theme = m.theme;
       r.dataset.appearance = m.appearance;
       r.lang = m.lang;
+      document.title = "Notas";
       r.style.colorScheme = m.appearance;
     } else if (m.op === "focus") {
       const el = document.querySelector(m.sel);
