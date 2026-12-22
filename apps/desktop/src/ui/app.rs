@@ -18,6 +18,7 @@ use crate::system;
 use crate::tray;
 use crate::ui::clone_sheet::CloneSheetView;
 use crate::ui::cls;
+use crate::ui::doc_pane::DocPane;
 use crate::ui::editor_pane::EditorPane;
 use crate::ui::history_sheet::HistorySheetView;
 use crate::ui::list::{ItemMenu, NoteList};
@@ -139,6 +140,46 @@ fn attachment_response(
         .body(buf)
 }
 
+fn viewer_mime(name: &str) -> &'static str {
+    match name.rsplit('.').next() {
+        // Module scripts are refused with any other type.
+        Some("js") => "text/javascript",
+        Some("css") => "text/css",
+        Some("wasm") => "application/wasm",
+        _ => "application/octet-stream",
+    }
+}
+
+/// A document for the viewer or its card (see the `docdata` handler).
+fn document_response(
+    path: &Path,
+    query: &str,
+) -> dioxus::desktop::wry::http::Result<Response<Vec<u8>>> {
+    let json = |v: serde_json::Value| {
+        Response::builder()
+            .header("Content-Type", "application/json")
+            .header("Cache-Control", "no-cache")
+            .body(v.to_string().into_bytes())
+    };
+    if query == "info" {
+        let size = std::fs::metadata(path).map_or(0, |m| m.len());
+        return json(serde_json::json!({ "size": size }));
+    }
+    let Some(sheet) = query.strip_prefix("sheet=").and_then(|n| n.parse().ok()) else {
+        return attachment_response(path, None, None);
+    };
+    // A damaged book must not leave the viewer waiting, whatever the reader does with it.
+    let read = std::panic::catch_unwind(|| crate::docs::read_sheet(path, sheet))
+        .unwrap_or_else(|_| Err("the reader failed".into()));
+    match read {
+        Ok(v) => json(v),
+        Err(e) => {
+            log::warn!("spreadsheet {}: {e}", path.display());
+            Response::builder().status(422).body(Vec::new())
+        }
+    }
+}
+
 /// The vault to open at startup: the stored one if it still exists, else the open (or most
 /// recent) Obsidian vault, else `Documents/Notas`. Runs off the UI thread.
 fn initial_vault_root(stored: Option<String>, vaults: &[notas_core::VaultInfo]) -> PathBuf {
@@ -203,6 +244,7 @@ pub fn App() -> Element {
             dictation: Signal::new(Dictation::Idle),
             voice_note: Signal::new(false),
             board_open: Signal::new(false),
+            doc_view: Signal::new(None),
             level: Signal::new(0.0),
             elapsed: Signal::new(0),
             model: Signal::new(ModelUi::default()),
@@ -400,12 +442,56 @@ pub fn App() -> Element {
         });
     });
 
+    // The document viewer's own files, from the binary.
+    use_asset_handler("docview", move |req, responder| {
+        let name = percent_decode(req.uri().path().trim_start_matches("/docview/"));
+        let resp = match crate::docs::viewer_file(&name) {
+            Some(bytes) => Response::builder()
+                .header("Content-Type", viewer_mime(&name))
+                // Module scripts and workers go through CORS; WebKit is strict with app schemes.
+                .header("Access-Control-Allow-Origin", "*")
+                .body(bytes.to_vec()),
+            None => Response::builder().status(404).body(Vec::new()),
+        };
+        match resp {
+            Ok(r) => responder.respond(r),
+            Err(e) => log::error!("viewer response: {e}"),
+        }
+    });
+
+    // Documents: /docdata/<vault path> is the file, `?sheet=N` a spreadsheet's rows as JSON, and
+    // /docdata/<link>?info the size of the document a card links to from the open note.
+    use_asset_handler("docdata", move |req, responder| {
+        let name = percent_decode(req.uri().path().trim_start_matches("/docdata/"));
+        let vault = state.vault.peek().clone();
+        let query = req.uri().query().unwrap_or_default().to_string();
+        let note = match (&vault, query.as_str()) {
+            (Some(v), "info") => actions::editing_note_rel(state, v),
+            _ => String::new(),
+        };
+        std::thread::spawn(move || {
+            let found = vault
+                .filter(|_| crate::docs::DocKind::of(&name).is_some())
+                .and_then(|v| v.embed_path(&note, &name));
+            let resp = match found {
+                Some(p) => document_response(&p, &query),
+                None => Response::builder().status(404).body(Vec::new()),
+            };
+            match resp {
+                Ok(r) => responder.respond(r),
+                Err(e) => log::error!("document response: {e}"),
+            }
+        });
+    });
+
     let side_collapsed = state.settings.read().side_collapsed;
+    let doc_open = state.doc_view.read().is_some();
     let app_class = cls(
         "app",
         &[
             (side_collapsed, "is-side-collapsed"),
             ((state.side_open)(), "is-side-open"),
+            (doc_open, "has-doc"),
         ],
     );
     let pane = if (state.pane_editor)() {
@@ -422,6 +508,9 @@ pub fn App() -> Element {
             Sidebar {}
             NoteList {}
             EditorPane {}
+            if doc_open {
+                DocPane {}
+            }
         }
         if popover != Popover::None {
             div {

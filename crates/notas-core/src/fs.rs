@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::attach::{
-    embed_link, join_within, link_style_from_obsidian, percent_decode, resolve_link, LinkStyle,
+    document_link, embed_link, join_within, link_style_from_obsidian, percent_decode, resolve_link,
+    LinkStyle,
 };
 use crate::compose::{append_separator, apply_append, plan_capture, render_template};
 use crate::links::{rename_wikilinks, LinkRename};
@@ -860,7 +861,64 @@ impl Vault {
     ) -> Result<(String, String)> {
         let saved = self.save_attachment(note_rel, name, bytes)?;
         let rel = join_rel(&self.attachments_dir(note_rel), &saved);
-        let wanted = saved.to_lowercase();
+        let link = embed_link(self.links, note_rel, &rel, self.name_is_unique(&rel));
+        Ok((rel, link))
+    }
+
+    /// The link to place `page` of the document `att_rel`, as text shown as `label`:
+    /// `[[informe.pdf#page=5|label]]` (what Obsidian opens too) or its Markdown form.
+    pub fn document_link(
+        &self,
+        note_rel: &str,
+        att_rel: &str,
+        page: Option<u32>,
+        label: &str,
+    ) -> String {
+        document_link(
+            self.links,
+            note_rel,
+            att_rel,
+            self.name_is_unique(att_rel),
+            page,
+            label,
+        )
+    }
+
+    /// Notes with a link or an embed that leads to the vault file `att_rel`, sorted by path.
+    pub fn notes_using(&self, att_rel: &str) -> Result<Vec<String>> {
+        let name = att_rel.rsplit('/').next().unwrap_or(att_rel).to_lowercase();
+        let target = self.resolve(att_rel)?;
+        let mut out = Vec::new();
+        for rel in self.note_paths()? {
+            let Ok(text) = self.read(&rel) else { continue };
+            let used = text
+                .lines()
+                .filter(|l| l.contains("](") || l.contains("[["))
+                .any(|l| {
+                    crate::meta::link_targets(l).iter().any(|t| {
+                        let file = crate::attach::percent_decode(t).to_lowercase();
+                        file.rsplit(['/', '\\']).next() == Some(name.as_str())
+                            && self
+                                .embed_path(&rel, t)
+                                .is_some_and(|p| same_file(&p, &target))
+                    })
+                });
+            if used {
+                out.push(rel);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Vault-relative path (`/`) of a file inside the vault.
+    pub fn rel_of(&self, path: &Path) -> Option<String> {
+        let rel = path.strip_prefix(&self.root).ok()?;
+        Some(rel.to_string_lossy().replace('\\', "/"))
+    }
+
+    /// No other file of the vault has the name of `rel`.
+    fn name_is_unique(&self, rel: &str) -> bool {
+        let wanted = rel.rsplit('/').next().unwrap_or(rel).to_lowercase();
         let mut same_name = 0u32;
         let _ = walk(&self.root, "", &mut |r, _| {
             if r.rsplit('/')
@@ -870,8 +928,7 @@ impl Vault {
                 same_name += 1;
             }
         });
-        let link = embed_link(self.links, note_rel, &rel, same_name <= 1);
-        Ok((rel, link))
+        same_name <= 1
     }
 
     /// Finds the file an embed of `note_rel` points to (`foto.png`, `foto.png|300`,
@@ -1705,5 +1762,31 @@ mod tests {
         assert_eq!(v.read(&a).unwrap(), "hola");
         // `..` never leaves the vault.
         assert_eq!(v.create_note("../fuera", "x").unwrap(), "fuera.md");
+    }
+
+    #[test]
+    fn documents_link_to_a_page_and_know_their_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::open(dir.path(), Lang::Es).unwrap();
+        let (rel, link) = v
+            .save_attachment_link("a.md", "Guía de red.pdf", b"%PDF")
+            .unwrap();
+        assert_eq!(link, "![[Guía de red.pdf]]");
+        assert_eq!(
+            v.document_link("a.md", &rel, Some(5), "Guía [1] | p. 5"),
+            "[[Guía de red.pdf#page=5|Guía 1  p. 5]]"
+        );
+        v.create_note("a.md", "Texto\n![[Guía de red.pdf]]\n")
+            .unwrap();
+        v.create_note("b.md", "Ver [p. 5](Gu%C3%ADa%20de%20red.pdf#page=5)\n")
+            .unwrap();
+        v.create_note("c.md", "Ver [[guía de red.PDF#page=2|esto]]\n")
+            .unwrap();
+        v.create_note("d.md", "Guía de red.pdf sin enlace, [[Otra.pdf]]\n")
+            .unwrap();
+        let used = v.notes_using(&rel).unwrap();
+        assert!(used.contains(&"a.md".to_string()), "{used:?}");
+        assert!(used.contains(&"c.md".to_string()), "{used:?}");
+        assert!(!used.contains(&"d.md".to_string()), "{used:?}");
     }
 }

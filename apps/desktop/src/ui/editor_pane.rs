@@ -73,7 +73,7 @@ pub fn EditorPane() -> Element {
         main { class: "editor",
             div { class: "editor-top",
                 button {
-                    class: "icon-btn",
+                    class: "icon-btn side-toggle",
                     title: tr(lang, "toggle_sidebar"),
                     "aria-label": tr(lang, "toggle_sidebar"),
                     onclick: move |_| actions::toggle_sidebar(state),
@@ -223,6 +223,14 @@ pub fn EditorPane() -> Element {
                     onclick: move |_| actions::pick_image(state),
                     Icon { name: "photo" }
                     span { {tr(lang, "image")} }
+                }
+                button {
+                    class: "tool is-compact",
+                    title: tr(lang, "document_hint"),
+                    "aria-label": tr(lang, "document"),
+                    onclick: move |_| actions::pick_document(state),
+                    Icon { name: "document" }
+                    span { {tr(lang, "document")} }
                 }
                 button {
                     class: "tool is-compact",

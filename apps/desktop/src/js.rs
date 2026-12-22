@@ -15,6 +15,8 @@ const sendChange = () => { timer = null; dioxus.send({ ev: "change", value: E.ge
 const flush = () => { if (timer) { clearTimeout(timer); } sendChange(); };
 E.onChange(ID, () => { if (timer) clearTimeout(timer); timer = setTimeout(sendChange, 60); });
 E.onPaste(ID, (p) => dioxus.send({ ev: "paste", name: p.name, orig: p.orig || "", data: p.dataUrl }));
+E.onDocFile(ID, (d) => dioxus.send({ ev: "docfile", name: d.name, data: d.dataUrl }));
+E.resolveDocInfo = (name) => "/docdata/" + encodeURIComponent(String(name).split("|")[0].split("#")[0].trim()) + "?info";
 E.onLink(ID, (l) => dioxus.send({ ev: "link", kind: l.kind, target: l.target }));
 E.onBoard(ID, (on) => dioxus.send({ ev: "board", value: on ? "open" : "closed" }));
 E.onDrawing(ID, (d) => dioxus.send({ ev: "drawing", name: d.name, data: d.svg }));
@@ -67,6 +69,25 @@ for (;;) {
 }
 "##;
 
+/// Document channel (one per open viewer pane): shows what it receives in `#doc-host` and
+/// forwards what the viewer asks for.
+pub const DOC_BRIDGE: &str = r##"
+const send = (m) => dioxus.send({ text: "", page: 0, ...m });
+let V = null;
+try {
+  V = window.NotasDoc = await import(new URL("/docview/docview.js", location.href).href);
+  V.splitter(document.getElementById("doc-split"), document.querySelector(".app"), document.documentElement.lang);
+} catch (e) {
+  document.getElementById("doc-host").textContent = String(e);
+  send({ ev: "error", text: "viewer: " + String(e) });
+}
+while (V) {
+  const d = await dioxus.recv();
+  const host = document.getElementById("doc-host");
+  if (host) V.open(host, d, d.lang, send);
+}
+"##;
+
 /// Shell channel: global keyboard shortcuts (capture phase, before CodeMirror), theme
 /// attributes, focusing fields and the clipboard.
 pub const SHELL: &str = r##"
@@ -87,6 +108,9 @@ window.addEventListener("keydown", (e) => {
   else if (e.code === "Backslash" || e.code === "IntlBackslash") k = "\\";
   const combo = (mod ? "Mod+" : "") + (e.altKey ? "Alt+" : "") + (e.shiftKey ? "Shift+" : "") + k;
   if (!COMBOS.has(combo)) return;
+  // The open document has its own search.
+  if (combo === "Mod+F" && a && a.closest && a.closest(".doc-pane")) return;
+  if (combo === "Escape" && a && a.closest && a.closest(".dv-find")) return;
   if (combo === "Escape" && document.querySelector(".cm-tooltip-autocomplete, .cm-panel.cm-search")) return;
   e.preventDefault();
   e.stopPropagation();

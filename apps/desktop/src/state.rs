@@ -54,6 +54,8 @@ pub enum Popover {
     Dest(bool),
     /// Note menu (editing an existing note).
     NoteMenu,
+    /// Notes that use the open document.
+    DocNotes,
     /// AI actions; `Some(kind)` shows the text prompt for Ask / Translate.
     Ai(Option<AiPrompt>),
     /// Context menu of a list item at (x, y).
@@ -314,6 +316,8 @@ pub struct AppState {
     pub voice_note: Signal<bool>,
     /// The whiteboard is open over the editor.
     pub board_open: Signal<bool>,
+    /// The document open beside the note.
+    pub doc_view: Signal<Option<crate::docs::DocView>>,
     pub level: Signal<f32>,
     pub elapsed: Signal<u64>,
     pub model: Signal<ModelUi>,

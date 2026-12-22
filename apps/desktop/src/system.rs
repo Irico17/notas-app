@@ -130,6 +130,16 @@ pub fn open_url(url: &str) {
     }
 }
 
+/// Opens a document in the program the system has for it. Only known document types: a vault
+/// can come from someone else, so anything that could run is shown in its folder instead.
+pub fn open_document(path: &Path) {
+    if crate::docs::DocKind::of_file(&path.to_string_lossy()).is_some() {
+        open_url(&path.to_string_lossy());
+    } else {
+        reveal(path);
+    }
+}
+
 /// Shows a file in the system file manager.
 pub fn reveal(path: &Path) {
     let res = if cfg!(target_os = "windows") {

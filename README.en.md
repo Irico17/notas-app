@@ -13,6 +13,7 @@ Quick notes for Windows and macOS: a global shortcut, a light window, and your n
 - Obsidian integration: detects your vaults (and daily-notes settings) or uses its own folder (`Documents/Notas`).
 - Four destinations: **Nota nueva** (new note), **Diario** (daily note), **Bandeja** (inbox, `Bandeja.md`) and **Añadir a…** (append to an existing note).
 - Note list (real `.md` files), All / Inbox / Daily / Pinned views, search and pins.
+- PDF, Word and Excel documents attached to notes and read beside them, with quotes that link back to their page.
 - Markdown editor (CodeMirror 6) with live preview and autosave; pasted images and audio are saved as attachments.
 - **Live local dictation**: Parakeet TDT 0.6B v3 (int8) with ONNX Runtime and Silero VAD. Partial text appears while you speak and firms up when you pause. Works offline, 25 European languages with automatic detection.
 - Optional AI: improve, fix, summarize, extract tasks, title and tags, translate, ask. Providers: Claude Code CLI (your subscription) or Anthropic API (key in the OS keychain).

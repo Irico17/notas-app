@@ -16,7 +16,7 @@ import { rust } from "@codemirror/lang-rust";
 import { css } from "@codemirror/lang-css";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
-import { livePreview, tablePreview, insertTable, setMediaResolver, setPreviewLang, setDrawingHandler, drawingSaved } from "./livepreview.js";
+import { livePreview, tablePreview, insertTable, setMediaResolver, setPreviewLang, setDrawingHandler, drawingSaved, setDocHandler, setDocInfo, isDocument } from "./livepreview.js";
 import { openBoard, sceneOf } from "./draw.js";
 import { theme, highlight } from "./theme.js";
 
@@ -33,6 +33,12 @@ setMediaResolver((name) => {
   name = name.split("|")[0].trim();
   if (media.has(name)) return media.get(name);
   return typeof API.resolveMedia === "function" ? API.resolveMedia(name) : null;
+});
+
+setDocInfo(async (name) => {
+  if (typeof API.resolveDocInfo !== "function") return null;
+  const r = await fetch(API.resolveDocInfo(name), { cache: "no-store" });
+  return r.ok ? r.json() : null;
 });
 
 // ---- smart spacing for dictation ------------------------------------------
@@ -221,6 +227,20 @@ function insertImages(inst, files, pos, dropped) {
 }
 const URL_RE = /^https?:\/\/[^\s<>]+$/i;
 
+// Dropped documents go to the app one by one; each comes back as a card at the cursor.
+const MAX_DROP = 30 * 1024 * 1024;
+async function sendDocs(inst, files) {
+  for (const f of files) {
+    const dataUrl = f.size > MAX_DROP ? "" : await new Promise((res) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.onerror = () => res(null);
+      r.readAsDataURL(f);
+    });
+    if (dataUrl != null) inst.onDocFile({ name: f.name, dataUrl });
+  }
+}
+
 function domHandlers(inst) {
   return EditorView.domEventHandlers({
     paste(e, view) {
@@ -239,6 +259,15 @@ function domHandlers(inst) {
     drop(e, view) {
       const files = [...(e.dataTransfer?.files || [])];
       if (!files.length) return false;
+      const docs = files.filter((f) => isDocument(f.name) && !isImage(f));
+      if (docs.length && inst.onDocFile) {
+        e.preventDefault();
+        const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+        if (pos != null) view.dispatch({ selection: { anchor: pos } });
+        if (files.some(isImage)) insertImages(inst, files, pos ?? undefined, true);
+        sendDocs(inst, docs);
+        return true;
+      }
       if (files.some(isImage)) {
         e.preventDefault();
         const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
@@ -379,6 +408,7 @@ API.gotoLine = (id, n) => {
   i.view.focus();
 };
 API.onChange = (id, cb) => { const i = need(id); if (i) i.onChange = cb; };
+API.onDocFile = (id, cb) => { const i = need(id); if (i) i.onDocFile = cb; };
 API.onPaste = (id, cb) => { const i = need(id); if (i) i.onPaste = cb; };
 API.onLink = (id, cb) => { const i = need(id); if (i) i.onLink = cb; };
 API.setNotes = (list) => { NOTES = list || []; };
@@ -556,6 +586,10 @@ setDrawingHandler((name, text, el) => {
   for (const i of instances.values()) {
     if (i.view.dom.contains(el) && !i.readOnly) { API.openDraw(i.id, name, text); return; }
   }
+});
+
+setDocHandler((target, el) => {
+  for (const i of instances.values()) if (i.view.dom.contains(el)) { i.onLink?.({ kind: "doc", target }); return; }
 });
 
 // Register a name -> url without touching the document (e.g. after saving an attachment)

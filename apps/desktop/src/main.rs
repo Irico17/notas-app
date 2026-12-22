@@ -5,6 +5,7 @@ mod actions;
 mod ai;
 mod bus;
 mod disk;
+mod docs;
 mod editor;
 mod history;
 mod i18n;

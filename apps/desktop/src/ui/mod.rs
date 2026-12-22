@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod clone_sheet;
+pub mod doc_pane;
 pub mod editor_pane;
 pub mod history_sheet;
 pub mod list;

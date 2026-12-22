@@ -1,0 +1,80 @@
+/* Document viewer (loaded with the first document). Colours come from themes.css; the layers of a
+   PDF page follow PDF.js' pdf_viewer.css (Apache-2.0, Mozilla). */
+.dv { position: relative; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.dv-bar { display: flex; align-items: center; gap: 10px; flex: none; padding: 4px 10px; border-bottom: 1px solid var(--border); color: var(--fg-muted); }
+.dv-bar[inert] { opacity: .5; }
+.dv-group { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.dv-group:empty { display: none; }
+.dv-space { flex: 1; }
+.dv .icon-btn { width: 30px; height: 30px; }
+.dv-page { width: 44px; height: 26px; margin-left: 4px; padding: 0 4px; text-align: center; font: inherit; font-size: 12.5px; color: var(--fg); background: var(--bg-input); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-variant-numeric: tabular-nums; }
+.dv-of { margin-left: 5px; font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dv-zoom { min-width: 48px; height: 28px; font-size: 12.5px; color: var(--fg-muted); border-radius: var(--radius-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dv-cite { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; font-size: 13px; color: var(--fg-muted); border-radius: var(--radius-md); }
+.dv-zoom:hover, .dv-cite:hover { background: var(--bg-hover); color: var(--fg); }
+.dv-find { display: flex; align-items: center; gap: 4px; flex: none; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.dv-find[hidden] { display: none; }
+.dv-find .input { flex: 1; min-width: 60px; height: 30px; }
+.dv-find .input::-webkit-search-cancel-button { display: none; }
+.dv-count { min-width: 64px; text-align: right; font-size: 12px; color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dv-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg-input); }
+.dv-scroll { flex: 1; min-height: 0; overflow: auto; }
+.dv-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.dv-status { position: absolute; inset: 40px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; color: var(--fg-muted); font-size: 13.5px; }
+.dv-status:empty { display: none; }
+.dv-status strong { color: var(--fg); font-weight: 600; }
+.dv-status p { max-width: 38ch; margin: 0; }
+.dv-status form { display: grid; gap: 10px; justify-items: center; }
+.dv-row { display: flex; gap: 8px; }
+
+/* spreadsheet */
+.dv-sheet { --z: var(--dv-zoom, 1); background: var(--bg-editor); font-size: calc(12.5px * var(--z)); color: var(--fg); }
+.dv-sheet table { border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.dv-sheet :is(td, th) { height: calc(25px * var(--z)); min-width: calc(56px * var(--z)); max-width: calc(340px * var(--z)); padding: 2px calc(8px * var(--z)); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; -webkit-user-select: text; }
+.dv-sheet th, .dv-sheet thead td { background: var(--bg-list); color: var(--fg-muted); font-weight: 500; text-align: center; user-select: none; -webkit-user-select: none; }
+.dv-sheet thead :is(td, th) { position: sticky; top: 0; z-index: 2; }
+.dv-sheet tbody th { position: sticky; left: 0; z-index: 1; min-width: calc(44px * var(--z)); }
+.dv-sheet thead td { left: 0; z-index: 3; min-width: calc(44px * var(--z)); }
+.dv-sheet .n { text-align: right; }
+.dv-empty, .dv-note { margin: 0; padding: 8px 12px; font-size: 12.5px; color: var(--fg-muted); }
+.dv-empty { padding: 32px; text-align: center; }
+.dv-note { flex: none; background: var(--bg-list); border-top: 1px solid var(--border); }
+.dv-tabs { display: flex; gap: 2px; flex: none; padding: 5px 8px; overflow-x: auto; background: var(--bg-list); border-top: 1px solid var(--border); }
+.dv-tabs[hidden], .dv-note[hidden] { display: none; }
+.dv-tabs button { flex: none; max-width: 200px; padding: 5px 11px; font-size: 12.5px; color: var(--fg-muted); border-radius: var(--radius-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-tabs button:hover { background: var(--bg-hover); color: var(--fg); }
+.dv-tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-fg); }
+
+/* PDF pages */
+.dv-pdf { position: absolute; inset: 0; }
+.pdfViewer { --scale-factor: 1; padding-bottom: 12px; --hcm-highlight-filter: none; --hcm-highlight-selected-filter: none; }
+.pdfViewer .page { --user-unit: 1; --total-scale-factor: calc(var(--scale-factor) * var(--user-unit)); --scale-round-x: 1px; --scale-round-y: 1px; direction: ltr; position: relative; margin: 12px auto 0; background: #fff; box-shadow: 0 1px 6px rgb(0 0 0 / .28); }
+.pdfViewer .canvasWrapper { overflow: hidden; width: 100%; height: 100%; }
+.pdfViewer .canvasWrapper canvas { position: absolute; inset: 0; margin: 0; display: block; width: 100%; height: 100%; contain: content; }
+.pdfViewer .canvasWrapper .selection { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; background: rgb(0 90 255 / .22); }
+.pdfViewer .hiddenCanvasElement { position: absolute; top: 0; left: 0; width: 0; height: 0; display: none; }
+.textLayer { color-scheme: only light; position: absolute; inset: 0; overflow: clip; text-align: initial; line-height: 1; letter-spacing: normal; word-spacing: normal; -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 0; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; -webkit-user-select: text; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.textLayer .markedContent { display: contents; }
+.textLayer span[role="img"] { user-select: none; -webkit-user-select: none; cursor: default; }
+.textLayer .highlight { margin: -1px; padding: 1px; border-radius: 4px; background: rgb(255 190 0 / .42); }
+.textLayer .highlight.appended { position: initial; }
+.textLayer .highlight.selected { background: rgb(230 90 0 / .5); scroll-margin-top: 60px; }
+.textLayer ::selection { background: rgb(0 90 255 / .28); color: transparent; }
+.textLayer br::selection { background: transparent; }
+.textLayer.selectionRendering ::selection { background: transparent; }
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; -webkit-user-select: none; }
+.textLayer.selecting .endOfContent { top: 0; }
+.annotationLayer { color-scheme: only light; position: absolute; top: 0; left: 0; pointer-events: none; transform-origin: 0 0; }
+.annotationLayer section { position: absolute; text-align: initial; pointer-events: auto; box-sizing: border-box; transform-origin: 0 0; user-select: none; -webkit-user-select: none; }
+.annotationLayer .overlaidText { position: absolute; width: 0; height: 0; overflow: hidden; }
+.annotationLayer .popupAnnotation, .annotationLayer .popup { display: none; }
+.textLayer.selecting ~ .annotationLayer section { pointer-events: none; }
+.annotationLayer .linkAnnotation > a { position: absolute; inset: 0; width: 100%; height: 100%; }
+.annotationLayer .linkAnnotation > a:hover { background: rgb(255 220 0 / .2); }
+.annotationLayer .linkAnnotation > a:focus-visible { outline: 2px solid #0a58ca; }
+@media (forced-colors: active) {
+  .dv-tabs button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .textLayer .highlight { background: transparent; outline: 2px solid Highlight; }
+}

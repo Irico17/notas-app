@@ -31,8 +31,8 @@ pub mod fs;
 pub mod obsidian;
 
 pub use attach::{
-    embed_link, encode_link_path, join_within, link_style_from_obsidian, pasted_image_name,
-    percent_decode, resolve_link, LinkFormat, LinkStyle,
+    document_link, embed_link, encode_link_path, join_within, link_style_from_obsidian,
+    pasted_image_name, percent_decode, resolve_link, LinkFormat, LinkStyle,
 };
 pub use cards::{
     add_to_glossary, find_glossary, glossary_name, new_glossary, Card, Progress as CardProgress,

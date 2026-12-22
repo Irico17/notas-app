@@ -170,6 +170,7 @@ pub async fn run(mut rx: UnboundedReceiver<EdCmd>) {
                     }
                     "change" => actions::on_doc_change(state, m.value),
                     "paste" => actions::on_paste(state, m.name, m.orig, m.data),
+                    "docfile" => actions::on_doc_file(state, m.name, m.data),
                     "link" => actions::on_link(state, &m.kind, &m.target),
                     "drawing" => actions::on_drawing(state, m.name, m.data),
                     "board" => {

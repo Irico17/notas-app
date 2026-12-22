@@ -17,6 +17,7 @@ use notas_voice::VoiceEvent;
 
 use crate::bus::AppEvent;
 use crate::disk::{self, Check};
+use crate::docs::{DocKind, DocView};
 use crate::editor::{self, EdCmd};
 use crate::i18n::{tr, trf};
 use crate::prefs::config_dir;
@@ -301,6 +302,8 @@ pub fn open_vault(state: AppState, root: PathBuf) {
                 state.update_settings(|s| s.vault = Some(key));
                 let mut vs = state.vault;
                 vs.set(Some(Arc::new(v)));
+                let mut doc = state.doc_view;
+                doc.set(None);
                 let mut sel = state.selected;
                 if sel.peek().is_some() {
                     sel.set(None);
@@ -425,7 +428,7 @@ pub fn set_view(state: AppState, view: View) {
 // ---------------------------------------------------------------------------------------
 // notes: open, compose, autosave
 
-fn stem(path: &str) -> String {
+pub fn stem(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     name.strip_suffix(".md").unwrap_or(name).to_string()
 }
@@ -1633,7 +1636,15 @@ pub fn reveal_note(state: AppState, path: String) {
 }
 
 pub fn on_link(state: AppState, kind: &str, target: &str) {
+    if kind == "doc" || (kind == "wiki" && DocKind::of(target).is_some()) {
+        open_doc(state, target.to_string());
+        return;
+    }
     if kind == "url" {
+        if !target.contains(':') && DocKind::of(target).is_some() {
+            open_doc(state, target.to_string()); // [texto](archivo.pdf#page=5)
+            return;
+        }
         if target.starts_with("http://")
             || target.starts_with("https://")
             || target.starts_with("obsidian://")
@@ -1838,6 +1849,219 @@ pub fn pick_image(state: AppState) {
             ),
             None => {}
         }
+    });
+}
+
+// ---------------------------------------------------------------------------------------
+// documents
+
+/// Picks documents (PDF, Word, Excel...) and leaves a card for each at the cursor.
+pub fn pick_document(state: AppState) {
+    close_popover(state);
+    spawn_app(async move {
+        if state.vault.peek().is_none() {
+            toast(state, ToastKind::Error, t(state, "no_vault"), None);
+            return;
+        }
+        let picked = rfd::AsyncFileDialog::new()
+            .set_title(t(state, "pick_document"))
+            .add_filter(t(state, "documents"), crate::docs::DOC_EXTS)
+            .pick_files()
+            .await;
+        for file in picked.unwrap_or_default() {
+            let path = file.path().to_path_buf();
+            attach_document(state, file.file_name(), move || {
+                let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+                if size > notas_core::MAX_ATTACHMENT_BYTES {
+                    return Err("> 64 MB".into());
+                }
+                std::fs::read(&path).map_err(|e| e.to_string())
+            })
+            .await;
+        }
+    });
+}
+
+/// A document dropped on the note (its bytes as a data URL; empty when it was too large).
+pub fn on_doc_file(state: AppState, name: String, data_url: String) {
+    if data_url.is_empty() {
+        toast(state, ToastKind::Error, t(state, "doc_drop_large"), None);
+        return;
+    }
+    spawn_app(async move {
+        attach_document(state, name, move || {
+            let (_, b64) = data_url.split_once(";base64,").ok_or("no data")?;
+            base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .map_err(|e| e.to_string())
+        })
+        .await;
+    });
+}
+
+async fn attach_document(
+    state: AppState,
+    name: String,
+    read: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+) {
+    let Some(vault) = state.vault.peek().clone() else {
+        return;
+    };
+    let note_rel = current_note_rel(state, &vault);
+    let res = blocking(move || {
+        if DocKind::of_file(&name).is_none() {
+            return Err(name);
+        }
+        let bytes = read()?;
+        vault
+            .save_attachment_link(&note_rel, &name, &bytes)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    match res {
+        Some(Ok((rel, link))) => {
+            state
+                .editor()
+                .send(EdCmd::AddEmbed(rel.clone(), attachment_url(&rel), link))
+        }
+        Some(Err(e)) => {
+            log::error!("attaching a document: {e}");
+            toast(
+                state,
+                ToastKind::Error,
+                trf(state.lang(), "attach_failed", &[&e]),
+                None,
+            );
+        }
+        None => {}
+    }
+}
+
+/// Opens the document a link of the current note points to: beside the note when Notas can show
+/// it, else in its own program.
+pub fn open_doc(state: AppState, target: String) {
+    let Some(vault) = state.vault.peek().clone() else {
+        return;
+    };
+    let note_rel = current_note_rel(state, &vault);
+    spawn_app(async move {
+        let link = target.clone();
+        let v = vault.clone();
+        let found = blocking(move || {
+            let path = v.embed_path(&note_rel, &link)?;
+            Some((v.rel_of(&path)?, path))
+        })
+        .await
+        .flatten();
+        let Some((rel, path)) = found else {
+            toast(
+                state,
+                ToastKind::Info,
+                trf(state.lang(), "doc_missing", &[&target]),
+                None,
+            );
+            return;
+        };
+        let Some(kind) = DocKind::of(&rel) else {
+            return;
+        };
+        if kind == DocKind::Other {
+            system::open_document(&path);
+            return;
+        }
+        let seq = state.doc_view.peek().as_ref().map_or(0, |d| d.seq) + 1;
+        let mut view = state.doc_view;
+        view.set(Some(DocView {
+            name: rel.rsplit('/').next().unwrap_or(&rel).to_string(),
+            page: crate::docs::page_of(&target),
+            rel,
+            kind,
+            used: None,
+            seq,
+        }));
+        find_doc_notes(state).await;
+    });
+}
+
+/// Looks up the notes that use the open document.
+pub async fn find_doc_notes(state: AppState) {
+    let Some(vault) = state.vault.peek().clone() else {
+        return;
+    };
+    let Some(rel) = state.doc_view.peek().as_ref().map(|d| d.rel.clone()) else {
+        return;
+    };
+    // What was just typed counts too.
+    flush_autosave(state).await;
+    let wanted = rel.clone();
+    let used = blocking(move || vault.notes_using(&rel).unwrap_or_default()).await;
+    let mut view = state.doc_view;
+    let mut open = view.write();
+    if let Some(d) = open.as_mut().filter(|d| d.rel == wanted) {
+        d.used = used;
+    }
+}
+
+pub fn close_doc(state: AppState) {
+    if state.doc_view.peek().is_none() {
+        return;
+    }
+    if *state.popover.peek() == Popover::DocNotes {
+        close_popover(state);
+    }
+    let mut view = state.doc_view;
+    view.set(None);
+    state.editor().send(EdCmd::Focus);
+}
+
+fn doc_path(state: AppState) -> Option<std::path::PathBuf> {
+    let vault = state.vault.peek().clone()?;
+    let rel = state.doc_view.peek().as_ref()?.rel.clone();
+    vault.resolve(&rel).ok()
+}
+
+pub fn open_doc_outside(state: AppState) {
+    if let Some(p) = doc_path(state) {
+        system::open_document(&p);
+    }
+}
+
+pub fn reveal_doc(state: AppState) {
+    if let Some(p) = doc_path(state) {
+        system::reveal(&p);
+    }
+}
+
+/// Adds the text chosen in the document to the note as a quote with its source, or only the
+/// link to the page when nothing is chosen.
+pub fn cite_doc(state: AppState, text: String, page: u32) {
+    let (Some(vault), Some(doc)) = (state.vault.peek().clone(), state.doc_view.peek().clone())
+    else {
+        return;
+    };
+    let note_rel = current_note_rel(state, &vault);
+    let stem = doc
+        .name
+        .rsplit_once('.')
+        .map_or(doc.name.as_str(), |(s, _)| s);
+    let page = Some(page).filter(|p| *p > 0 && doc.kind == DocKind::Pdf);
+    let label = match page {
+        Some(p) => trf(state.lang(), "doc_page_label", &[stem, &p.to_string()]),
+        None => stem.to_string(),
+    };
+    spawn_app(async move {
+        let rel = doc.rel.clone();
+        let Some(link) = blocking(move || vault.document_link(&note_rel, &rel, page, &label)).await
+        else {
+            return;
+        };
+        let quote = crate::docs::quote(&text, &link);
+        state.editor().send(EdCmd::AddEmbed(
+            doc.rel.clone(),
+            attachment_url(&doc.rel),
+            quote,
+        ));
+        toast(state, ToastKind::Success, t(state, "doc_cited"), None);
     });
 }
 

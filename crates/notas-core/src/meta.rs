@@ -383,6 +383,29 @@ pub fn embeds(line: &str) -> Vec<String> {
     out
 }
 
+/// Targets of every link in one line, embedded or not: `[[...]]` and `[...](...)`, without
+/// `|label` or `#place`. Markdown targets keep their `%20`.
+pub fn link_targets(line: &str) -> Vec<String> {
+    let clean = |t: &str| t.split(['|', '#']).next().unwrap_or("").trim().to_string();
+    let mut out: Vec<String> = line
+        .split("[[")
+        .skip(1)
+        .filter_map(|r| r.split_once("]]"))
+        .map(|(inner, _)| clean(inner))
+        .collect();
+    out.extend(line.split("](").skip(1).filter_map(|r| {
+        let r = r.trim_start();
+        match r.strip_prefix('<') {
+            Some(r) => r.split_once('>').map(|(t, _)| clean(t)),
+            None => r
+                .split_once(')')
+                .and_then(|(t, _)| t.split_whitespace().next().map(clean)),
+        }
+    }));
+    out.retain(|t| !t.is_empty());
+    out
+}
+
 /// Last path segment without `.md`.
 pub fn file_stem(path: &str) -> &str {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
@@ -612,5 +635,14 @@ mod tests {
         assert_eq!(clean_inline("[[carpeta/Nota#Sección]]"), "Nota");
         assert_eq!(clean_inline("a < b"), "a < b");
         assert_eq!(clean_inline("#etiqueta suelta"), "#etiqueta suelta");
+    }
+
+    #[test]
+    fn link_targets_of_a_line() {
+        assert_eq!(
+            link_targets("![[a.pdf#page=2|x]] [y](<b c.pdf>) [z](d%20e.pdf \"t\") [[N]] [[ ]]"),
+            ["a.pdf", "N", "b c.pdf", "d%20e.pdf"]
+        );
+        assert!(link_targets("nada [x] (y) [[sin cerrar").is_empty());
     }
 }

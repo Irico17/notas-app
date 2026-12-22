@@ -161,17 +161,45 @@ fn relative_path(from_dir: &str, target: &str) -> String {
 /// The embed to insert into `note_rel` for the attachment at vault path `att_rel`.
 /// `name_unique`: no other file in the vault has the same name (for [`LinkFormat::Shortest`]).
 pub fn embed_link(style: LinkStyle, note_rel: &str, att_rel: &str, name_unique: bool) -> String {
-    let att_rel = normalize_rel(att_rel);
-    let note_rel = normalize_rel(note_rel);
-    let path = match style.format {
-        LinkFormat::Shortest if name_unique => file_name(&att_rel).to_string(),
-        LinkFormat::Shortest | LinkFormat::Absolute => att_rel.clone(),
-        LinkFormat::Relative => relative_path(parent(&note_rel), &att_rel),
-    };
+    let path = link_path(style, note_rel, att_rel, name_unique);
     if style.markdown {
         format!("![]({})", encode_link_path(&path))
     } else {
         format!("![[{path}]]")
+    }
+}
+
+/// A link (not an embed) from `note_rel` to a page of the document `att_rel`.
+pub fn document_link(
+    style: LinkStyle,
+    note_rel: &str,
+    att_rel: &str,
+    name_unique: bool,
+    page: Option<u32>,
+    label: &str,
+) -> String {
+    let path = link_path(style, note_rel, att_rel, name_unique);
+    let page = page.map(|n| format!("#page={n}")).unwrap_or_default();
+    // Characters that would end the link early.
+    let label: String = label
+        .chars()
+        .filter(|c| !matches!(c, '[' | ']' | '|' | '\n' | '\r'))
+        .collect();
+    if style.markdown {
+        format!("[{label}]({}{page})", encode_link_path(&path))
+    } else {
+        format!("[[{path}{page}|{label}]]")
+    }
+}
+
+/// How `note_rel` names the file `att_rel` in the vault's link format.
+fn link_path(style: LinkStyle, note_rel: &str, att_rel: &str, name_unique: bool) -> String {
+    let att_rel = normalize_rel(att_rel);
+    let note_rel = normalize_rel(note_rel);
+    match style.format {
+        LinkFormat::Shortest if name_unique => file_name(&att_rel).to_string(),
+        LinkFormat::Shortest | LinkFormat::Absolute => att_rel.clone(),
+        LinkFormat::Relative => relative_path(parent(&note_rel), &att_rel),
     }
 }
 

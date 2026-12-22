@@ -23,6 +23,7 @@ export function setPreviewLang(lang) {
   missingLabel = MISSING[lang] || MISSING.es;
   audioLabels = AUDIO_LABELS[lang] || AUDIO_LABELS.es;
   editLabel = EDIT_LABEL[lang] || EDIT_LABEL.es;
+  docLabels = DOC_LABELS[lang] || DOC_LABELS.es;
 }
 
 const MIC_SVG =
@@ -171,6 +172,62 @@ const RATES = [1, 1.25, 1.5, 2];
 let rate = 1;
 try { const r = +localStorage.getItem("notas-audio-rate"); if (RATES.includes(r)) rate = r; } catch { /* no storage */ }
 let playing = null; // the audio element playing now (one at a time)
+// Document card: type, name, size and page. A click opens it beside the note.
+const DOC_EXT = "pdf|docx?|xls[xmb]?|ods|csv|tsv|pptx?|odt|odp|rtf|epub";
+const DOC_RE = new RegExp(`!\\[\\[([^\\]|\\n#]+?\\.(?:${DOC_EXT})(?:#[^\\]|\\n]*)?)(?:\\|[^\\]\\n]*)?\\]\\]`, "gi");
+const DOC_NAME = new RegExp(`\\.(${DOC_EXT})(?:#.*)?$`, "i");
+export const isDocument = (name) => DOC_NAME.test(name);
+const DOC_LABELS = {
+  es: { open: "Abrir", page: "página", missing: "No está en la bóveda", lang: "es" },
+  en: { open: "Open", page: "page", missing: "Not in the vault", lang: "en" },
+};
+let docLabels = DOC_LABELS.es;
+let onDocClick = () => {};
+export function setDocHandler(fn) { onDocClick = fn; }
+let docInfo = () => null; // name -> { size } or null when the file is missing
+export function setDocInfo(fn) { docInfo = fn; }
+const DOC_KIND = { docx: "word", doc: "word", odt: "word", rtf: "word", xlsx: "sheet", xlsm: "sheet", xlsb: "sheet", xls: "sheet", ods: "sheet", csv: "sheet", tsv: "sheet", pptx: "slides", ppt: "slides", odp: "slides" };
+const sizeText = (n) => {
+  const [v, u] = n < 1024 * 1024 ? [Math.max(1, Math.round(n / 1024)), "KB"] : [n / 1048576, "MB"];
+  return `${v.toLocaleString(docLabels.lang, { maximumFractionDigits: 1 })} ${u}`;
+};
+
+class DocWidget extends WidgetType {
+  constructor(src) { super(); this.src = src; this.lang = docLabels.lang; }
+  eq(o) { return o.src === this.src && o.lang === this.lang; }
+  toDOM() {
+    const [path, place] = this.src.split("#");
+    let file = path.split("/").pop();
+    try { file = decodeURIComponent(file); } catch { /* a lone % in the name */ }
+    const ext = file.split(".").pop().toLowerCase();
+    const page = /(?:^|&)page=(\d+)/.exec(place || "")?.[1];
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "cm-doc";
+    b.dataset.kind = DOC_KIND[ext] || "pdf";
+    b.setAttribute("contenteditable", "false");
+    const span = (cls, text) => { const s = document.createElement("span"); s.className = cls; s.textContent = text; return s; };
+    const mid = span("cm-doc-mid", "");
+    const meta = span("cm-doc-meta", "");
+    mid.append(span("cm-doc-name", file.replace(/\.[^.]+$/, "")), meta);
+    b.append(span("cm-doc-type", ext.toUpperCase()), mid);
+    const describe = (parts) => {
+      meta.textContent = parts.filter(Boolean).join(" · ") || ext.toUpperCase();
+      b.setAttribute("aria-label", [`${docLabels.open} ${file}`, ...parts.filter(Boolean)].join(", "));
+    };
+    const where = page && `${docLabels.page} ${page}`;
+    describe([where]);
+    Promise.resolve(docInfo(this.src)).then((i) => {
+      if (i) return describe([sizeText(i.size), where]);
+      b.classList.add("is-missing");
+      describe([docLabels.missing]);
+    }).catch(() => {});
+    b.addEventListener("click", (e) => { e.preventDefault(); onDocClick(this.src, b); });
+    return b;
+  }
+  ignoreEvent() { return true; }
+}
+
 class AudioWidget extends WidgetType {
   constructor(src) { super(); this.src = src; }
   eq(o) { return o.src === this.src; }
@@ -501,7 +558,8 @@ function build(view) {
             const alt = /^!\[([^\]\n]*)\]/.exec(state.sliceDoc(node.from, url.from));
             const wm = alt && /\|\s*(\d+)(?:x\d+)?\s*$/.exec(alt[1]);
             const src = state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, "$1");
-            decos.push(Decoration.replace({ widget: new ImageWidget(src, wm ? +wm[1] : null) }).range(node.from, node.to));
+            if (isDocument(src) && !/^[a-z][a-z\d+.-]*:/i.test(src)) decos.push(Decoration.replace({ widget: new DocWidget(src) }).range(node.from, node.to));
+            else decos.push(Decoration.replace({ widget: new ImageWidget(src, wm ? +wm[1] : null) }).range(node.from, node.to));
           }
           return false;
         }
@@ -532,6 +590,14 @@ function build(view) {
       embeds.push(s + 1);
       if (isActive(s, e)) decos.push(Decoration.mark({ class: "cm-wikilink-raw" }).range(s, e));
       else decos.push(Decoration.replace({ widget: new AudioWidget(mm[1]) }).range(s, e));
+    }
+    DOC_RE.lastIndex = 0;
+    while ((mm = DOC_RE.exec(text))) {
+      const s = from + mm.index, e = s + mm[0].length;
+      if (inCode(s)) continue;
+      embeds.push(s + 1);
+      if (isActive(s, e)) decos.push(Decoration.mark({ class: "cm-wikilink-raw" }).range(s, e));
+      else decos.push(Decoration.replace({ widget: new DocWidget(mm[1]) }).range(s, e));
     }
     const wl = /\[\[([^\]\n]+?)\]\]/g;
     while ((mm = wl.exec(text))) {

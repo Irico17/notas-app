@@ -21,6 +21,9 @@ content is ever uploaded. Notas has no telemetry.
 |---|---|---|
 | [Dioxus](https://dioxuslabs.com) 0.7 | MIT OR Apache-2.0 | UI framework (desktop, system webview) |
 | [CodeMirror 6](https://codemirror.net) | MIT | Markdown editor, bundled into `editor.js` |
+| [PDF.js](https://mozilla.github.io/pdf.js/) | Apache-2.0 (Mozilla) | PDF viewer; ships its character maps (Adobe, BSD-3-Clause), Foxit (BSD-3-Clause) and Liberation (OFL-1.1) fonts, and the OpenJPEG (BSD-2-Clause), JBIG2 (PDFium, BSD-3-Clause) and qcms (MIT) decoders, with their license files in `apps/desktop/assets/docview` |
+| [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) | Apache-2.0 | Word viewer (uses [JSZip](https://stuk.github.io/jszip/), MIT) |
+| [calamine](https://github.com/tafia/calamine) | MIT | Reads spreadsheets (Excel, OpenDocument) |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT (Microsoft) | Shipped as a shared library (`onnxruntime.dll` / `libonnxruntime.dylib`) in the installers |
 | [ort](https://github.com/pykeio/ort) | MIT OR Apache-2.0 | Rust bindings to ONNX Runtime |
 | [cpal](https://github.com/RustAudio/cpal) | Apache-2.0 | Cross-platform audio capture |

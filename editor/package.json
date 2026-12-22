@@ -5,7 +5,7 @@
   "description": "CodeMirror 6 Markdown editor with live preview for Notas (window.NotasEditor)",
   "license": "MIT",
   "scripts": {
-    "build": "esbuild src/index.js --bundle --minify --format=iife --target=es2020 --legal-comments=none --outfile=../apps/desktop/assets/editor.js"
+    "build": "node build.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",
@@ -25,7 +25,9 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.3",
     "@lezer/highlight": "1.2.5",
-    "@lezer/markdown": "1.8.3"
+    "@lezer/markdown": "1.8.3",
+    "docx-preview": "0.4.1",
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

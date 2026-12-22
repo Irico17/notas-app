@@ -16,6 +16,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 - `notas --quit` cierra la app abierta guardando todo (lo usa `scripts/install-local.ps1`).
 - Ajustes › Voz › «Mantener el modelo en memoria» (desactivado por defecto).
 
+- Documentos (botón «Documento» o arrastrar y soltar): copia el PDF, Word, Excel, CSV, PowerPoint u otro documento a los adjuntos y deja una tarjeta con su nombre y tamaño; se guarda como `![[archivo.pdf]]`, igual que en Obsidian.
+- Visor junto a la nota, igual en Windows, macOS y Linux: PDF (búsqueda, zoom, enlaces, contraseña y texto que se puede seleccionar), Word (`.docx`) y hojas de cálculo (Excel, OpenDocument y CSV). Los demás se abren en su programa. Recuerda la página en la que te quedaste.
+- «Citar»: añade a la nota el texto elegido con un enlace a su página (`[[archivo.pdf#page=5]]`); esos enlaces abren el documento en esa página, y el visor muestra las notas que lo usan.
+
 ### Cambiado
 - Ficha oscura: fondo neutro con texto y renglones claros (antes el negro tiraba a morado), en tres tonos a elegir en Ajustes › Apariencia: Carbón, Negro puro y Pizarra.
 - Ficha: los renglones ya no cruzan títulos grandes ni tablas, y siguen alineados después de ellos.

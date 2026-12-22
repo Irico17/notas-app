@@ -14,6 +14,7 @@ Notas rápidas para Windows y macOS: un atajo global, una ventana ligera y tu no
 - Cuatro destinos: **Nota nueva**, **Diario**, **Bandeja** (`Bandeja.md`) y **Añadir a…** (una nota existente).
 - Lista de notas (archivos `.md` reales), vistas Todas / Bandeja / Diario / Fijadas, búsqueda y fijado.
 - Editor Markdown (CodeMirror 6) con vista previa en vivo y autoguardado; imágenes y audio pegados se guardan como adjuntos.
+- **Documentos junto a tus notas**: adjunta PDF, Word, Excel y otros, léelos al lado de la nota y cita su texto con un enlace a la página.
 - **Dictado local en vivo**: Parakeet TDT 0.6B v3 (int8) con ONNX Runtime y Silero VAD. El texto parcial aparece mientras hablas y se confirma al callar. Funciona sin internet, 25 idiomas europeos con detección automática.
 - IA opcional: mejorar, corregir, resumir, extraer tareas, título y etiquetas, traducir, preguntar. Proveedores: CLI de Claude Code (tu suscripción) o API de Anthropic (clave en el llavero del sistema).
 - **Sincronización con GitHub** ("nube de conocimiento"): conecta una bóveda o una carpeta a un repositorio (crea uno nuevo, privado por defecto, o usa uno existente) y Notas hace commit, pull y push cada 5/15/30/60 min, al abrir o cuando quieras. Si una nota cambió en dos equipos se guardan las dos versiones; nunca se pierde nada. Usa el `git` del sistema y [GitHub CLI](https://cli.github.com) (o un token). Ver [docs/sync.md](docs/sync.md).

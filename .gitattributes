@@ -9,8 +9,12 @@
 *.icns binary
 *.wasm binary
 *.onnx binary
+*.bcmap binary
+*.pfb binary
+*.ttf binary
 *.zip binary
 
 # Generated bundles: collapse in diffs
 apps/desktop/assets/editor.js linguist-generated=true -diff
+apps/desktop/assets/docview/** linguist-generated=true -diff
 Cargo.lock linguist-generated=true -diff
