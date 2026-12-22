@@ -21,6 +21,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 - Bóvedas grandes: la lista se obtiene en un solo recorrido, solo se releen las notas que cambiaron y las filas se añaden al bajar. Con 2000 notas la ventana ya no se congela.
 - Los audios se sirven por partes: las grabaciones de más de 35 minutos (64 MB) ya se pueden escuchar, y la onda no obliga a decodificar el archivo entero.
 - Accesibilidad (WCAG 2.2 AA): flechas, Inicio y Fin en la lista, la barra lateral y los menús; Tab no sale de los diálogos y al cerrarlos vuelve el foco; áreas de clic de 24 px o más; el indicador de sincronización es un botón; interruptores apagados y buscador con contraste suficiente; temas de contraste de Windows.
+- El cursor deja de parpadear tras ~10 s sin escribir (como en Windows): con la ventana abierta y quieta, el dibujado baja de ~4 % a menos de 1 % de un núcleo.
 - La barra inferior ya no se desborda en ventanas medianas.
 - Las notas nuevas se guardan solas mientras escribes: ~1 s después de empezar se crea el archivo y desde ahí se autoguarda como cualquier nota. Sin título, el nombre sigue a la primera línea mientras la escribes (sin tocar enlaces de otras notas); si le pones título, se queda con ese.
 - El atajo global abre siempre una nota vacía: lo que estabas escribiendo ya está guardado, y un borrador pendiente (otro destino, o uno antiguo) se guarda en su destino antes de abrirla.

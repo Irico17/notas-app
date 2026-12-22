@@ -52,6 +52,9 @@ export const theme = EditorView.theme({
   },
   ".cm-line": { padding: "0 2px", lineHeight: "var(--ed-lh)" },
   "&.cm-focused": { outline: "none" },
+  // The caret stops blinking (visible) ~10 s after the last key, like in Windows: a blinking
+  // one repaints forever, ~4% of a core while the window just sits there.
+  ".cm-cursorLayer": { animationIterationCount: "8 !important" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ed-accent)", borderLeftWidth: "2px" },
   ".cm-selectionBackground": { backgroundColor: "var(--ed-selection) !important" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": { backgroundColor: "var(--ed-selection) !important" },
