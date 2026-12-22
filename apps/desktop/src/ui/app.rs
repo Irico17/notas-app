@@ -268,6 +268,8 @@ pub fn App() -> Element {
     use_hook(move || crate::sync::refresh_all(state));
     use_hook(move || crate::update::start(state));
 
+    use_hook(|| system::fit_to_screen(&dioxus::desktop::window().window));
+
     // Theme, appearance and language → page attributes and native title bar.
     use_effect(move || actions::apply_theme(state));
 

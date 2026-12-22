@@ -12,7 +12,7 @@ use dioxus::core::{current_scope_id, Runtime, ScopeId};
 use dioxus::desktop::tao::window::Theme as TaoTheme;
 use dioxus::prelude::*;
 use notas_ai::Action;
-use notas_core::{AfterSave, Capture, Destination, Lang, Theme, Vault, View};
+use notas_core::{AfterSave, Capture, Destination, FichaTone, Lang, Theme, Vault, View};
 use notas_voice::VoiceEvent;
 
 use crate::bus::AppEvent;
@@ -138,6 +138,14 @@ pub fn theme_name(t: Theme) -> &'static str {
     }
 }
 
+pub fn tone_name(t: FichaTone) -> &'static str {
+    match t {
+        FichaTone::Carbon => "carbon",
+        FichaTone::Negro => "negro",
+        FichaTone::Pizarra => "pizarra",
+    }
+}
+
 /// Pushes theme attributes to the page and the native title bar.
 pub fn apply_theme(state: AppState) {
     let dark = state.dark();
@@ -145,6 +153,7 @@ pub fn apply_theme(state: AppState) {
     state.shell().send(ShellCmd::Theme(
         theme,
         if dark { "dark" } else { "light" },
+        tone_name(state.settings.read().ficha_tone),
         lang_code(state.lang()),
     ));
     let win = dioxus::desktop::window();

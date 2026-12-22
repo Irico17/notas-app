@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use notas_core::{AfterSave, AiProvider, Appearance, Destination, Theme, UiLang};
+use notas_core::{AfterSave, AiProvider, Appearance, Destination, FichaTone, Theme, UiLang};
 
 use crate::actions;
 use crate::i18n::{tr, trf};
@@ -231,6 +231,23 @@ fn AppearanceTab() -> Element {
             }
         }
     };
+    let tone = move |t: FichaTone, key: &'static str, desc: &'static str, swatch: &'static str| {
+        rsx! {
+            button {
+                class: cls("theme-card", &[(s.ficha_tone == t, "is-active")]),
+                "data-swatch": swatch,
+                "aria-pressed": if s.ficha_tone == t { "true" } else { "false" },
+                onclick: move |_| state.update_settings(|s| s.ficha_tone = t),
+                span { class: "theme-swatch",
+                    span { class: "sw-side" }
+                    span { class: "sw-list" }
+                    span { class: "sw-page" }
+                }
+                span { class: "theme-name", {tr(lang, key)} }
+                span { class: "theme-desc", {tr(lang, desc)} }
+            }
+        }
+    };
     let seg = move |a: Appearance, key: &'static str| {
         rsx! {
             button { class: cls("seg-btn", &[(s.appearance == a, "is-active")]),
@@ -249,6 +266,18 @@ fn AppearanceTab() -> Element {
                 {seg(Appearance::System, "appearance_system")}
                 {seg(Appearance::Light, "appearance_light")}
                 {seg(Appearance::Dark, "appearance_dark")}
+            }
+        }
+        // Last, so choosing Ficha never moves the controls above.
+        if s.theme == Theme::Ficha {
+            div { class: "sheet-section", {tr(lang, "ficha_tone")} }
+            if !state.dark() {
+                div { class: "field-hint", {tr(lang, "ficha_tone_light")} }
+            }
+            div { class: "theme-grid tone-grid",
+                {tone(FichaTone::Carbon, "tone_carbon", "tone_carbon_desc", "ficha-carbon")}
+                {tone(FichaTone::Negro, "tone_negro", "tone_negro_desc", "ficha-negro")}
+                {tone(FichaTone::Pizarra, "tone_pizarra", "tone_pizarra_desc", "ficha-pizarra")}
             }
         }
     }

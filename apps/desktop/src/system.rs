@@ -182,6 +182,31 @@ pub fn obsidian_url(vault_name: &str, rel: &str) -> String {
 // ---------------------------------------------------------------------------------------
 // Window focus
 
+/// Moves / shrinks the window at startup so that all of it is visible: a saved or default size
+/// can be taller than the screen, leaving the toolbar under the taskbar.
+pub fn fit_to_screen(w: &dioxus::desktop::tao::window::Window) {
+    #[cfg(windows)]
+    {
+        use dioxus::desktop::tao::platform::windows::WindowExtWindows;
+        if !w.is_maximized() && !w.is_minimized() {
+            win::fit_to_work_area(w.hwnd() as _);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = w;
+    }
+}
+
+/// Start and length of a window side that fits in `lo..hi`. The invisible resize border may
+/// stick out (`slack`), as Windows itself does when snapping.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn fit_span(start: i32, len: i32, lo: i32, hi: i32, slack: i32) -> (i32, i32) {
+    let (lo, hi) = (lo - slack, hi + slack);
+    let len = len.min(hi - lo);
+    (start.clamp(lo, hi - len), len)
+}
+
 /// Brings the window in front of every other app and gives it the keyboard. Windows only
 /// lets the foreground app do that, so (like the old Captura app) the input queue of the
 /// current foreground window is attached briefly, and an Alt tap is sent as a last resort.
@@ -290,7 +315,10 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
 mod win {
     use std::path::Path;
 
-    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Foundation::{HWND, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
     use windows_sys::Win32::System::Threading::{
         AttachThreadInput, GetCurrentThread, GetCurrentThreadId, SetThreadPriority,
         THREAD_PRIORITY_BELOW_NORMAL,
@@ -299,9 +327,32 @@ mod win {
         keybd_event, SetFocus, KEYEVENTF_KEYUP, VK_MENU,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
-        SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+        BringWindowToTop, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
+        GetWindowThreadProcessId, IsIconic, SetForegroundWindow, SetWindowPos, ShowWindow,
+        SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SWP_NOACTIVATE, SWP_NOZORDER, SW_RESTORE, SW_SHOW,
     };
+
+    pub fn fit_to_work_area(hwnd: HWND) {
+        // SAFETY: plain Win32 calls on our own window handle with valid, sized out-params.
+        unsafe {
+            let mut r: RECT = std::mem::zeroed();
+            let mut mi: MONITORINFO = std::mem::zeroed();
+            mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if GetWindowRect(hwnd, &mut r) == 0 || GetMonitorInfoW(mon, &mut mi) == 0 {
+                return;
+            }
+            let wa = mi.rcWork;
+            let slack = GetSystemMetrics(SM_CXPADDEDBORDER) + GetSystemMetrics(SM_CXSIZEFRAME);
+            let (x, cx) = super::fit_span(r.left, r.right - r.left, wa.left, wa.right, slack);
+            // The top has no invisible border.
+            let (y, cy) = super::fit_span(r.top, r.bottom - r.top, wa.top, wa.bottom, 0);
+            if (x, y, cx, cy) != (r.left, r.top, r.right - r.left, r.bottom - r.top) {
+                let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+                SetWindowPos(hwnd, std::ptr::null_mut(), x, y, cx, cy, flags);
+            }
+        }
+    }
 
     pub fn is_foreground(hwnd: HWND) -> bool {
         // SAFETY: plain Win32 query.
@@ -463,6 +514,15 @@ mod mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_fits_the_screen() {
+        // Fits already, sticks out below, taller than the screen, off to the left.
+        assert_eq!(fit_span(10, 500, 0, 752, 0), (10, 500));
+        assert_eq!(fit_span(100, 700, 0, 752, 0), (52, 700));
+        assert_eq!(fit_span(20, 800, 0, 752, 0), (0, 752));
+        assert_eq!(fit_span(-60, 900, 0, 1280, 8), (-8, 900));
+    }
 
     #[test]
     fn hotkeys() {

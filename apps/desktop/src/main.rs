@@ -31,7 +31,7 @@ use std::sync::{LazyLock, OnceLock};
 use base64::Engine;
 use dioxus::desktop::tao::window::{Icon, Theme as TaoTheme};
 use dioxus::desktop::{Config, LogicalPosition, LogicalSize, WindowBuilder, WindowCloseBehaviour};
-use notas_core::{Appearance, Lang, Settings, Theme};
+use notas_core::{Appearance, FichaTone, Lang, Settings, Theme};
 
 pub const ICON_32: &[u8] = include_bytes!("../assets/icons/32x32.png");
 const ICON_256: &[u8] = include_bytes!("../assets/icons/256x256.png");
@@ -87,12 +87,16 @@ pub fn boot() -> Boot {
 }
 
 /// Background color of the first frame (avoids a white flash in dark themes).
-fn first_frame_bg(theme: Theme, dark: bool) -> (u8, u8, u8, u8) {
+fn first_frame_bg(theme: Theme, tone: FichaTone, dark: bool) -> (u8, u8, u8, u8) {
     match (theme, dark) {
         (Theme::Habitual, false) => (0xff, 0xff, 0xff, 0xff),
         (Theme::Habitual, true) => (0x1e, 0x1e, 0x1e, 0xff),
         (Theme::Ficha, false) => (0xff, 0xfb, 0xf3, 0xff),
-        (Theme::Ficha, true) => (0x1a, 0x21, 0x2e, 0xff),
+        (Theme::Ficha, true) => match tone {
+            FichaTone::Carbon => (0x16, 0x16, 0x16, 0xff),
+            FichaTone::Negro => (0, 0, 0, 0xff),
+            FichaTone::Pizarra => (0x20, 0x20, 0x20, 0xff),
+        },
         (Theme::Bitacora, false) => (0xfb, 0xfb, 0xf8, 0xff),
         (Theme::Bitacora, true) => (0x0b, 0x13, 0x0f, 0xff),
     }
@@ -190,10 +194,11 @@ fn main() {
     }
 
     let theme = actions::theme_name(settings.theme);
+    let tone = actions::tone_name(settings.ficha_tone);
     let appearance = if dark { "dark" } else { "light" };
     let head = format!(
         "<meta name=\"color-scheme\" content=\"light dark\">\
-         <script>document.documentElement.dataset.theme='{theme}';document.documentElement.dataset.appearance='{appearance}';\
+         <script>document.documentElement.dataset.theme='{theme}';document.documentElement.dataset.appearance='{appearance}';document.documentElement.dataset.tone='{tone}';\
          document.documentElement.lang='{lang_code}';document.documentElement.style.colorScheme='{appearance}';</script>\
          <style>{THEMES_CSS}</style><style>{APP_CSS}</style><style>{DESKTOP_CSS}</style><style>{PALETTE_CSS}</style><style>{DRAW_CSS}</style>\
          <script>{EDITOR_JS}</script>"
@@ -211,7 +216,7 @@ fn main() {
     let mut cfg = Config::new()
         .with_window(window)
         .with_custom_head(head)
-        .with_background_color(first_frame_bg(settings.theme, dark))
+        .with_background_color(first_frame_bg(settings.theme, settings.ficha_tone, dark))
         .with_close_behaviour(WindowCloseBehaviour::WindowHides)
         .with_exits_when_last_window_closes(false)
         .with_data_directory(data_dir)

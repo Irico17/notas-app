@@ -77,6 +77,19 @@ pub enum Theme {
     Bitacora,
 }
 
+/// Background of the Ficha theme in dark mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FichaTone {
+    /// Soft black (default).
+    #[default]
+    Carbon,
+    /// Pure black.
+    Negro,
+    /// Dark gray.
+    Pizarra,
+}
+
 /// Light/dark appearance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -223,6 +236,8 @@ pub struct Settings {
     pub lang: UiLang,
     /// `"habitual" | "ficha" | "bitacora"`.
     pub theme: Theme,
+    /// `"carbon" | "negro" | "pizarra"`: dark background of the Ficha theme.
+    pub ficha_tone: FichaTone,
     /// `"system" | "light" | "dark"`.
     pub appearance: Appearance,
     /// Global shortcut, e.g. `"Ctrl+Alt+N"`.
@@ -276,6 +291,7 @@ impl Default for Settings {
         Settings {
             lang: UiLang::Auto,
             theme: Theme::Habitual,
+            ficha_tone: FichaTone::Carbon,
             appearance: Appearance::System,
             hotkey: "Ctrl+Alt+N".to_string(),
             vault: None,
@@ -325,6 +341,7 @@ lenient_struct!(WindowSettings {
 lenient_struct!(Settings {
     lang,
     theme,
+    ficha_tone,
     appearance,
     hotkey,
     vault,
@@ -436,6 +453,7 @@ mod tests {
         assert!(s.close_to_tray && s.voice.enabled && s.voice.auto_punctuation);
         let mut s2 = s.clone();
         s2.theme = Theme::Bitacora;
+        s2.ficha_tone = FichaTone::Pizarra;
         s2.ai.provider = AiProvider::ClaudeCode;
         s2.default_destination = Destination::Append {
             path: "a.md".into(),
@@ -455,9 +473,10 @@ mod tests {
         assert_eq!(Settings::from_json("{}"), Settings::default());
         assert_eq!(Settings::from_json("garbage"), Settings::default());
         let s = Settings::from_json(
-            r#"{"theme":"neon","lang":"es","hotkey":5,"voice":{"enabled":false},"window":{"width":"x","height":600},"default_destination":"daily","extra":1}"#,
+            r#"{"theme":"neon","ficha_tone":"rosa","lang":"es","hotkey":5,"voice":{"enabled":false},"window":{"width":"x","height":600},"default_destination":"daily","extra":1}"#,
         );
         assert_eq!(s.theme, Theme::Habitual);
+        assert_eq!(s.ficha_tone, FichaTone::Carbon);
         assert_eq!(s.lang, UiLang::Es);
         assert_eq!(s.hotkey, "Ctrl+Alt+N");
         assert!(!s.voice.enabled && s.voice.auto_punctuation);

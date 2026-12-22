@@ -58,7 +58,7 @@ pub use paths::{
 };
 pub use search::{find_in_text, fold, search, TextHit};
 pub use settings::{
-    AfterSave, AiProvider, AiSettings, Appearance, Settings, SyncTarget, Theme, UiLang,
+    AfterSave, AiProvider, AiSettings, Appearance, FichaTone, Settings, SyncTarget, Theme, UiLang,
     VoiceSettings, WindowSettings,
 };
 pub use templates::{

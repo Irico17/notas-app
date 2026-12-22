@@ -17,7 +17,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 - Ajustes › Voz › «Mantener el modelo en memoria» (desactivado por defecto).
 
 ### Cambiado
-- Ficha oscura: nueva paleta azul tinta con crema, a juego con la versión clara; antes el negro tiraba a morado. La selección de la barra lateral ya no es un bloque claro y los renglones distraen menos.
+- Ficha oscura: fondo neutro con texto y renglones claros (antes el negro tiraba a morado), en tres tonos a elegir en Ajustes › Apariencia: Carbón, Negro puro y Pizarra.
+- Ficha: los renglones ya no cruzan títulos grandes ni tablas, y siguen alineados después de ellos.
+- La ventana se ajusta al abrir para no quedar bajo la barra de tareas en pantallas bajas.
 - Memoria: el modelo de voz (~700 MB) se carga con el primer dictado y se libera tras 5 minutos sin usarlo; antes estaba siempre cargado. La grabación empieza al instante aunque el modelo se esté cargando. Con la ventana oculta, WebView2 también reduce su memoria.
 - Bóvedas grandes: la lista se obtiene en un solo recorrido, solo se releen las notas que cambiaron y las filas se añaden al bajar. Con 2000 notas la ventana ya no se congela.
 - Los audios se sirven por partes: las grabaciones de más de 35 minutos (64 MB) ya se pueden escuchar, y la onda no obliga a decodificar el archivo entero.

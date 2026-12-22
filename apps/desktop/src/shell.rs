@@ -11,8 +11,8 @@ use crate::state::AppState;
 
 #[derive(Debug)]
 pub enum ShellCmd {
-    /// (theme, "light"|"dark", "es"|"en")
-    Theme(&'static str, &'static str, &'static str),
+    /// (theme, "light"|"dark", Ficha dark tone, "es"|"en")
+    Theme(&'static str, &'static str, &'static str, &'static str),
     /// Focus a CSS selector (and select its text).
     Focus(String, bool),
     Copy(String),
@@ -33,7 +33,7 @@ pub async fn run(mut rx: UnboundedReceiver<ShellCmd>) {
             cmd = rx.next() => {
                 let Some(cmd) = cmd else { break };
                 let msg = match cmd {
-                    ShellCmd::Theme(theme, appearance, lang) => json!({"op": "theme", "theme": theme, "appearance": appearance, "lang": lang}),
+                    ShellCmd::Theme(theme, appearance, tone, lang) => json!({"op": "theme", "theme": theme, "appearance": appearance, "tone": tone, "lang": lang}),
                     ShellCmd::Focus(sel, select) => json!({"op": "focus", "sel": sel, "select": select}),
                     ShellCmd::Copy(text) => json!({"op": "copy", "text": text}),
                 };

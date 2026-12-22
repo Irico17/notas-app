@@ -45,12 +45,20 @@ export const theme = EditorView.theme({
     "--ed-lh": "calc(var(--ed-size, 16px) * var(--ed-line-height, 1.65))",
     padding: "4px 0 40px", caretColor: "var(--ed-accent)", width: "100%",
     maxWidth: "var(--ed-line-width, 100%)", margin: "var(--ed-content-margin, 0 auto)", boxSizing: "border-box",
-    // optional ruled paper: themes set --ed-rule to a color
-    backgroundImage: "linear-gradient(var(--ed-rule, transparent) 1px, transparent 1px)",
-    backgroundSize: "100% var(--ed-lh)",
-    backgroundPosition: "0 calc(4px + var(--ed-lh) - 1px)",
+    // Optional ruled paper: themes set --ed-rule to a color. Each line draws its own rule, so
+    // rules never cross big headings, tables or cards and stay aligned after them; ::after
+    // rules the empty page below the text (clipped by the content box).
+    position: "relative", overflowY: "clip",
+    background: "linear-gradient(var(--ed-rule, transparent), var(--ed-rule, transparent)) 0 3px / 100% 1px no-repeat",
   },
-  ".cm-line": { padding: "0 2px", lineHeight: "var(--ed-lh)" },
+  ".cm-line, .cm-content::after": {
+    "--ed-row": "var(--ed-lh)",
+    backgroundImage: "linear-gradient(var(--ed-rule, transparent) 1px, transparent 1px)",
+    backgroundSize: "100% var(--ed-row)",
+    backgroundPosition: "0 calc(var(--ed-row) - 1px)",
+  },
+  ".cm-content::after": { content: "''", position: "absolute", left: "0", right: "0", height: "100vh", pointerEvents: "none" },
+  ".cm-line": { padding: "0 2px", lineHeight: "var(--ed-row)" },
   "&.cm-focused": { outline: "none" },
   // The caret stops blinking (visible) ~10 s after the last key, like in Windows: a blinking
   // one repaints forever, ~4% of a core while the window just sits there.
@@ -79,9 +87,9 @@ export const theme = EditorView.theme({
 
   // headings: line-heights are multiples of --ed-lh so ruled paper stays aligned
   ".cm-h": { fontFamily: "var(--ed-title-font, var(--ed-font, inherit))", fontWeight: "var(--ed-title-weight, 700)", color: "var(--ed-heading, var(--ed-text))" },
-  ".cm-h1": { fontSize: "var(--ed-h1, 1.75em)", lineHeight: "calc(var(--ed-lh) * 2)" },
-  ".cm-h2": { fontSize: "var(--ed-h2, 1.4em)", lineHeight: "calc(var(--ed-lh) * 1.5)" },
-  ".cm-h3": { fontSize: "var(--ed-h3, 1.2em)", lineHeight: "calc(var(--ed-lh) * 1.25)" },
+  ".cm-h1": { fontSize: "var(--ed-h1, 1.75em)", "--ed-row": "calc(var(--ed-lh) * 2)" },
+  ".cm-h2": { fontSize: "var(--ed-h2, 1.4em)", "--ed-row": "calc(var(--ed-lh) * 1.5)" },
+  ".cm-h3": { fontSize: "var(--ed-h3, 1.2em)", "--ed-row": "calc(var(--ed-lh) * 1.25)" },
   ".cm-h4, .cm-h5, .cm-h6": { fontSize: "var(--ed-h4, 1.05em)" },
   ".cm-frontmatter .tok-h1, .cm-frontmatter .tok-h2, .cm-frontmatter .tok-h3, .cm-frontmatter .tok-h4": {
     fontSize: "inherit", fontWeight: "inherit", color: "inherit", fontFamily: "inherit" },

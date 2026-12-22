@@ -160,6 +160,7 @@ for (;;) {
       const r = document.documentElement;
       r.dataset.theme = m.theme;
       r.dataset.appearance = m.appearance;
+      r.dataset.tone = m.tone;
       r.lang = m.lang;
       document.title = "Notas";
       r.style.colorScheme = m.appearance;
