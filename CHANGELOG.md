@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.4.0] - 2026-12-28
+
 ### Añadido
 - Nota de voz (botón «Nota de voz», Ctrl+Shift+R): graba el audio y escribe su transcripción debajo; al terminar, el audio queda como tarjeta encima del texto. El dictado sigue siendo solo texto.
 - Tarjeta de audio al estilo Apple Notes para los `![[…wav/mp3/m4a…]]`: botón de reproducir, onda del audio (clic o arrastre para saltar) y tiempo, con los colores del tema.
