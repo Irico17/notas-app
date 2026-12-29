@@ -321,9 +321,63 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
     }
 }
 
+/// What to do at startup with the login entry that the user turned on.
+#[derive(Debug, PartialEq, Eq)]
+enum AutostartCheck {
+    /// It starts this program (or another copy that still exists): nothing is written.
+    Keep,
+    /// It points to a program that is gone, because Notas moved: update it.
+    Moved,
+    /// Someone removed it (the user, Windows or an antivirus): respect that.
+    Removed,
+}
+
+fn check_entry(entry: Option<&Path>, exe: &Path, exists: impl Fn(&Path) -> bool) -> AutostartCheck {
+    match entry {
+        None => AutostartCheck::Removed,
+        Some(p) if p == exe || exists(p) => AutostartCheck::Keep,
+        Some(_) => AutostartCheck::Moved,
+    }
+}
+
+/// Checks the login entry at startup and returns whether Notas still starts with the system.
+/// It only writes when Notas moved, and never puts back an entry that was removed: only the
+/// switch in Settings creates it.
+pub fn verify_autostart() -> Result<bool, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let entry = win::run_key_exe()?;
+    #[cfg(target_os = "macos")]
+    let entry = mac::launch_agent_exe()?;
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let entry: Option<std::path::PathBuf> = None;
+    match check_entry(entry.as_deref(), &exe, Path::exists) {
+        AutostartCheck::Keep => Ok(true),
+        AutostartCheck::Moved => set_autostart(true).map(|()| true),
+        AutostartCheck::Removed => Ok(false),
+    }
+}
+
+/// Program in a Windows `Run` command (`"C:\…\notas.exe" --hidden`).
+#[cfg(any(windows, test))]
+fn exe_of_command(cmd: &str) -> &str {
+    match cmd.trim().strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or(rest),
+        None => cmd.trim().trim_end_matches("--hidden").trim_end(),
+    }
+}
+
+/// Program in the LaunchAgent written by `set_launch_agent`.
+#[cfg(any(target_os = "macos", test))]
+fn exe_of_plist(plist: &str) -> Option<String> {
+    let args = plist.split_once("<key>ProgramArguments</key>")?.1;
+    let exe = args.split_once("<string>")?.1.split_once("</string>")?.0;
+    Some(exe.replace("&lt;", "<").replace("&amp;", "&"))
+}
+
 #[cfg(windows)]
 mod win {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use windows_sys::Win32::Foundation::{HWND, RECT};
     use windows_sys::Win32::Graphics::Gdi::{
@@ -418,10 +472,10 @@ mod win {
         }
     }
 
-    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{
         RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ,
-        RRF_RT_REG_DWORD,
+        RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -430,6 +484,36 @@ mod win {
 
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const VALUE: &str = "Notas";
+
+    /// The program that the `Run` entry starts; `None` when there is no entry.
+    pub fn run_key_exe() -> Result<Option<PathBuf>, String> {
+        let key = wide(RUN);
+        let name = wide(VALUE);
+        // A `Run` command has at most 260 characters; more room does no harm.
+        let mut buf = [0u16; 2048];
+        let mut size = std::mem::size_of_val(&buf) as u32;
+        // SAFETY: valid NUL-terminated names; `size` is the size of `buf` in bytes.
+        let rc = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        match rc {
+            ERROR_SUCCESS => {
+                let len = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+                let cmd = String::from_utf16_lossy(&buf[..len]);
+                Ok(Some(PathBuf::from(super::exe_of_command(&cmd))))
+            }
+            ERROR_FILE_NOT_FOUND => Ok(None),
+            _ => Err(format!("registry error {rc}")),
+        }
+    }
 
     pub fn set_run_key(on: bool, exe: &Path) -> Result<(), String> {
         let key = wide(RUN);
@@ -450,8 +534,8 @@ mod win {
         } else {
             // SAFETY: as above.
             let rc = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
-            if rc == 2 {
-                ERROR_SUCCESS // ERROR_FILE_NOT_FOUND: already off
+            if rc == ERROR_FILE_NOT_FOUND {
+                ERROR_SUCCESS // already off
             } else {
                 rc
             }
@@ -486,19 +570,35 @@ mod win {
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
+
+    fn plist_path() -> Result<PathBuf, String> {
+        let home = dirs::home_dir().ok_or("no home")?;
+        Ok(home.join("Library/LaunchAgents/app.notas.desktop.plist"))
+    }
+
+    /// The program that the LaunchAgent starts; `None` when there is no agent.
+    pub fn launch_agent_exe() -> Result<Option<PathBuf>, String> {
+        match std::fs::read_to_string(plist_path()?) {
+            Ok(text) => super::exe_of_plist(&text)
+                .map(|exe| Some(PathBuf::from(exe)))
+                .ok_or_else(|| "unreadable LaunchAgent".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
 
     pub fn set_launch_agent(on: bool, exe: &Path) -> Result<(), String> {
-        let home = dirs::home_dir().ok_or("no home")?;
-        let dir = home.join("Library").join("LaunchAgents");
-        let plist = dir.join("app.notas.desktop.plist");
+        let plist = plist_path()?;
         if !on {
             if plist.exists() {
                 std::fs::remove_file(&plist).map_err(|e| e.to_string())?;
             }
             return Ok(());
         }
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        if let Some(dir) = plist.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
         let exe = exe
             .display()
             .to_string()
@@ -532,6 +632,37 @@ mod tests {
         assert_eq!(fit_span(100, 700, 0, 752, 0), (52, 700));
         assert_eq!(fit_span(20, 800, 0, 752, 0), (0, 752));
         assert_eq!(fit_span(-60, 900, 0, 1280, 8), (-8, 900));
+    }
+
+    #[test]
+    fn login_entry_is_only_written_when_notas_moved() {
+        let exe = Path::new("/apps/notas");
+        let old = Path::new("/old/notas");
+        assert_eq!(check_entry(Some(exe), exe, |_| true), AutostartCheck::Keep);
+        // Another copy that still exists keeps its entry; one that is gone is updated.
+        assert_eq!(check_entry(Some(old), exe, |_| true), AutostartCheck::Keep);
+        assert_eq!(
+            check_entry(Some(old), exe, |_| false),
+            AutostartCheck::Moved
+        );
+        // Removed by the user or an antivirus: not put back.
+        assert_eq!(check_entry(None, exe, |_| true), AutostartCheck::Removed);
+    }
+
+    #[test]
+    fn login_entry_programs() {
+        assert_eq!(
+            exe_of_command(r#""C:\Mis apps\notas.exe" --hidden"#),
+            r"C:\Mis apps\notas.exe"
+        );
+        assert_eq!(
+            exe_of_command(r"C:\n\notas.exe --hidden"),
+            r"C:\n\notas.exe"
+        );
+        let plist = "<key>Label</key><string>app</string><key>ProgramArguments</key>\
+                     <array><string>/A &amp; B/notas</string><string>--hidden</string></array>";
+        assert_eq!(exe_of_plist(plist).as_deref(), Some("/A & B/notas"));
+        assert_eq!(exe_of_plist("<plist/>"), None);
     }
 
     #[test]

@@ -118,24 +118,31 @@ fn main() {
         return;
     };
 
-    let settings = prefs::load_settings();
+    let mut settings = prefs::load_settings();
+    // The login entry is only read here (see `verify_autostart`). If it was removed outside
+    // Notas, the switch in Settings shows it as off.
+    if settings.start_with_system {
+        match system::verify_autostart() {
+            Ok(true) => {}
+            Ok(false) => {
+                log::info!("autostart: the login entry was removed; leaving it off");
+                settings.start_with_system = false;
+                prefs::save_settings(&settings);
+            }
+            Err(e) => log::warn!("autostart check: {e}"),
+        }
+    }
     let system_dark = system::system_prefers_dark();
     let system_lang = Lang::from_locale(&sys_locale::get_locale().unwrap_or_else(|| "es".into()));
     let draft = actions::load_draft();
     let hidden = std::env::args().any(|a| a == "--hidden");
 
-    // Background work that must not delay the first window: the autostart entry (the exe may
-    // have moved). The speech model (~700 MB in memory) is loaded by the first dictation and
-    // freed when idle, unless the user asked to keep it loaded.
-    let autostart = settings.start_with_system;
+    // Background work that must not delay the first window. The speech model (~700 MB in
+    // memory) is loaded by the first dictation and freed when idle, unless the user asked to
+    // keep it loaded.
     let _ = std::thread::Builder::new()
         .name("notas-warmup".into())
         .spawn(move || {
-            if autostart {
-                if let Err(e) = system::set_autostart(true) {
-                    log::warn!("autostart refresh: {e}");
-                }
-            }
             let dir = notas_voice::models_dir();
             let status = notas_voice::model_status(&dir);
             log::info!(

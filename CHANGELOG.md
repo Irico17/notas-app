@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Corregido
+- Iniciar con el sistema: Notas reescribía su entrada de arranque cada vez que se abría, y la reponía aunque la hubieras quitado tú, Windows o el antivirus. Ahora solo la crea el interruptor de Ajustes, y al abrir solo se actualiza si Notas cambió de carpeta. Si la entrada ya no está, el interruptor aparece apagado.
+
 ## [0.4.0] - 2026-12-28
 
 ### Añadido

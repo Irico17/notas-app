@@ -61,7 +61,11 @@ New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
 $cfg = Join-Path $cfgDir 'settings.json'
 if (Test-Path $cfg) { $s = Get-Content $cfg -Raw | ConvertFrom-Json } else { $s = New-Object PSObject }
 $s | Add-Member -NotePropertyName 'hotkey' -NotePropertyValue $Hotkey -Force
-if ($Autostart) { $s | Add-Member -NotePropertyName 'start_with_system' -NotePropertyValue $true -Force }
+if ($Autostart) {
+    $s | Add-Member -NotePropertyName 'start_with_system' -NotePropertyValue $true -Force
+    # Notas does not create this entry when it opens; the switch in Settings (or this) does.
+    Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Notas' -Value ('"{0}" --hidden' -f (Join-Path $dest 'notas.exe'))
+}
 $json = $s | ConvertTo-Json -Depth 20
 [IO.File]::WriteAllText($cfg, $json, (New-Object System.Text.UTF8Encoding $false))
 
