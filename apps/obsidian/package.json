@@ -13,9 +13,9 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
-    "@types/node": "22.15.3",
-    "esbuild": "0.25.4",
-    "obsidian": "1.8.7",
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
+    "obsidian": "1.16.0",
     "typescript": "5.9.3"
   }
 }
